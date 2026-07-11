@@ -1,0 +1,40 @@
+.DS_Store
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+.env
+.streamlit/secrets.toml
+
+# Real data — never commit
+*.db
+*.duckdb
+*.duckdb.wal
+web/data-real/
+data/
+# App screenshots were captured from REAL data (real club/swimmer names visible);
+# excluded until regenerated from mock data. Info page falls back to placeholders.
+web/img/screenshots/
+
+# Python source — local only, not published
+app/
+db/
+scraper/
+scrape.py
+generate_mock_data.py
+pyproject.toml
+uv.lock
+tests/
+rudolph_points/
+
+# Mock data symlink target (mock files are in web/data-mock/ and ARE committed)
+# web/data is a symlink; web/data-real/ holds real Parquet and is gitignored above
+
+# Local tooling — not published
+.claude/
+mock_data/
+.vscode/
+openspec/
+**/openspec/
