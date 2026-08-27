@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": null,
+  "installCommand": "npm install",
+  "functions": {
+    "api/query.mjs": { "maxDuration": 20 }
+  },
+  "rewrites": [
+    { "source": "/", "destination": "/web/index.html" },
+    { "source": "/((?!api/).*)", "destination": "/web/$1" }
+  ]
+}

@@ -2,7 +2,7 @@
 // Pure query functions (take params, return rows) and the SQL fragment helpers
 // they share. No DOM, no rendering. Extracted from app.js (group 6).
 
-import { query } from './duck.js';
+import { query, isNeon } from './duck.js';
 import { FILTERS, SEURA_STATE, AGE_VIEW, DATA } from '../state.js';
 import { DB_STROKE, STROKE_LABEL_KEY, AGE_GROUPS, JAKAUMA_STEP } from '../constants.js';
 import { t } from '../i18n.js';
@@ -123,9 +123,9 @@ export async function queryCountryRef(dbStroke, dist) {
       ),
       binned AS (
         SELECT bin, COUNT(*) AS cnt,
-          -quantile_cont(best_time, 0.9) AS low,
-          -quantile_cont(best_time, 0.5) AS median,
-          -quantile_cont(best_time, 0.1) AS high
+          -percentile_cont(0.9) WITHIN GROUP (ORDER BY best_time) AS low,
+          -percentile_cont(0.5) WITHIN GROUP (ORDER BY best_time) AS median,
+          -percentile_cont(0.1) WITHIN GROUP (ORDER BY best_time) AS high
         FROM swimmer_best GROUP BY bin
       )
       SELECT CAST(bin AS DOUBLE) + 0.5 AS age, low, median, high
@@ -148,9 +148,9 @@ export async function queryCountryRef(dbStroke, dist) {
       ),
       binned AS (
         SELECT bin, COUNT(*) AS cnt,
-          quantile_cont(best_pts, 0.1) AS low,
-          quantile_cont(best_pts, 0.5) AS median,
-          quantile_cont(best_pts, 0.9) AS high
+          percentile_cont(0.1) WITHIN GROUP (ORDER BY best_pts) AS low,
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY best_pts) AS median,
+          percentile_cont(0.9) WITHIN GROUP (ORDER BY best_pts) AS high
         FROM swimmer_best GROUP BY bin
       )
       SELECT CAST(bin AS DOUBLE) + 0.5 AS age, low, median, high
@@ -331,8 +331,13 @@ export async function queryClubCompetitionResults(club, year) {
         ON sib.swimmer_id = a.swimmer_id AND sib.stroke = a.stroke AND sib.distance = a.distance
        AND sib.time_display = a.time_display AND sib.aqua_points IS NOT DISTINCT FROM a.aqua_points
        AND ABS(date_diff('day', sib.event_date, a.event_date)) <= ${DUP_WINDOW_DAYS}`;
-  const dedupQualify = `
-      QUALIFY ROW_NUMBER() OVER (PARTITION BY a.id ORDER BY ABS(date_diff('day', sib.event_date, a.event_date))) = 1`;
+  // Portable dedup (no DuckDB QUALIFY): compute the row number in an inner
+  // SELECT and keep rank 1 in the wrapping SELECT. `${cols}` is the outer column
+  // list for the branch (identical names across both UNION branches).
+  const rnCol = `ROW_NUMBER() OVER (PARTITION BY a.id ORDER BY ABS(date_diff('day', sib.event_date, a.event_date))) AS _rn`;
+  const resolvedCols = `swimmer_id, birth_year, swimmer_gender, club, stroke, distance,
+        time_seconds, time_display, course, id, resolved_competition_id,
+        resolved_competition_name, contest_key, resolved_event_date`;
   const prevCte = (upperAnchor, lowerBound) => `
       SELECT c.swimmer_id, c.contest_key, c.stroke, c.distance,
         arg_min(r.time_seconds, ${normR}) AS prev_seconds,
@@ -359,32 +364,36 @@ export async function queryClubCompetitionResults(club, year) {
     with_id AS (SELECT * FROM club_hist WHERE competition_id IS NOT NULL),
     no_id   AS (SELECT * FROM club_hist WHERE competition_id IS NULL),
     resolved AS (
-      SELECT a.swimmer_id, a.birth_year, a.swimmer_gender, a.club, a.stroke, a.distance,
-        a.time_seconds, a.time_display, a.course, a.id,
-        a.competition_id AS resolved_competition_id,
-        a.competition_name AS resolved_competition_name,
-        CAST(a.competition_id AS VARCHAR) AS contest_key,
-        GREATEST(a.event_date, COALESCE(sib.event_date, a.event_date)) AS resolved_event_date
-      FROM with_id a
-      LEFT JOIN no_id sib ${sibJoin}
-      ${dedupQualify}
+      SELECT ${resolvedCols} FROM (
+        SELECT a.swimmer_id, a.birth_year, a.swimmer_gender, a.club, a.stroke, a.distance,
+          a.time_seconds, a.time_display, a.course, a.id,
+          a.competition_id AS resolved_competition_id,
+          a.competition_name AS resolved_competition_name,
+          CAST(a.competition_id AS VARCHAR) AS contest_key,
+          GREATEST(a.event_date, COALESCE(sib.event_date, a.event_date)) AS resolved_event_date,
+          ${rnCol}
+        FROM with_id a
+        LEFT JOIN no_id sib ${sibJoin}
+      ) w1 WHERE _rn = 1
 
       UNION ALL
 
-      SELECT a.swimmer_id, a.birth_year, a.swimmer_gender, a.club, a.stroke, a.distance,
-        a.time_seconds, a.time_display, a.course, a.id,
-        sib.competition_id AS resolved_competition_id,
-        COALESCE(sib.competition_name, a.competition_name) AS resolved_competition_name,
-        COALESCE(
-          CAST(sib.competition_id AS VARCHAR),
-          CASE WHEN COALESCE(sib.competition_name, a.competition_name) IS NOT NULL
-               THEN 'name:' || COALESCE(sib.competition_name, a.competition_name) END,
-          'date:' || CAST(GREATEST(a.event_date, COALESCE(sib.event_date, a.event_date)) AS VARCHAR)
-        ) AS contest_key,
-        GREATEST(a.event_date, COALESCE(sib.event_date, a.event_date)) AS resolved_event_date
-      FROM no_id a
-      LEFT JOIN with_id sib ${sibJoin}
-      ${dedupQualify}
+      SELECT ${resolvedCols} FROM (
+        SELECT a.swimmer_id, a.birth_year, a.swimmer_gender, a.club, a.stroke, a.distance,
+          a.time_seconds, a.time_display, a.course, a.id,
+          sib.competition_id AS resolved_competition_id,
+          COALESCE(sib.competition_name, a.competition_name) AS resolved_competition_name,
+          COALESCE(
+            CAST(sib.competition_id AS VARCHAR),
+            CASE WHEN COALESCE(sib.competition_name, a.competition_name) IS NOT NULL
+                 THEN 'name:' || COALESCE(sib.competition_name, a.competition_name) END,
+            'date:' || CAST(GREATEST(a.event_date, COALESCE(sib.event_date, a.event_date)) AS VARCHAR)
+          ) AS contest_key,
+          GREATEST(a.event_date, COALESCE(sib.event_date, a.event_date)) AS resolved_event_date,
+          ${rnCol}
+        FROM no_id a
+        LEFT JOIN with_id sib ${sibJoin}
+      ) w2 WHERE _rn = 1
     ),
     curr AS (
       SELECT swimmer_id, birth_year, swimmer_gender, contest_key,
@@ -403,8 +412,8 @@ export async function queryClubCompetitionResults(club, year) {
     ),
     prev_all AS (${prevCte('c.comp_date', '')}),
     prev_2y  AS (${prevCte(
-      `c.comp_date - INTERVAL ${KILPAILUT_ENTRY_LEAD_DAYS} DAY`,
-      `AND r.resolved_event_date >= c.comp_date - INTERVAL ${KILPAILUT_ENTRY_LEAD_DAYS} DAY - INTERVAL 2 YEAR`,
+      `c.comp_date - INTERVAL '${KILPAILUT_ENTRY_LEAD_DAYS} days'`,
+      `AND r.resolved_event_date >= c.comp_date - INTERVAL '${KILPAILUT_ENTRY_LEAD_DAYS} days' - INTERVAL '2 years'`,
     )}),
     -- First season each swimmer ever competed in (across their full history), so
     -- a swimmer whose first season is the selected one is a first-time swimmer.
@@ -617,9 +626,9 @@ export async function queryCountryDistribution(filters) {
       ),
       binned AS (
         SELECT bin, COUNT(*) AS cnt,
-          -quantile_cont(best_time, 0.9) AS low,
-          -quantile_cont(best_time, 0.5) AS median,
-          -quantile_cont(best_time, 0.1) AS high
+          -percentile_cont(0.9) WITHIN GROUP (ORDER BY best_time) AS low,
+          -percentile_cont(0.5) WITHIN GROUP (ORDER BY best_time) AS median,
+          -percentile_cont(0.1) WITHIN GROUP (ORDER BY best_time) AS high
         FROM swimmer_best GROUP BY bin
       ),
       total AS (SELECT COUNT(DISTINCT swimmer_id) AS total_cnt FROM swimmer_best)
@@ -638,9 +647,9 @@ export async function queryCountryDistribution(filters) {
       ),
       binned AS (
         SELECT bin, COUNT(*) AS cnt,
-          quantile_cont(best_pts, 0.1) AS low,
-          quantile_cont(best_pts, 0.5) AS median,
-          quantile_cont(best_pts, 0.9) AS high
+          percentile_cont(0.1) WITHIN GROUP (ORDER BY best_pts) AS low,
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY best_pts) AS median,
+          percentile_cont(0.9) WITHIN GROUP (ORDER BY best_pts) AS high
         FROM swimmer_best GROUP BY bin
       ),
       total AS (SELECT COUNT(DISTINCT swimmer_id) AS total_cnt FROM swimmer_best)
@@ -668,7 +677,32 @@ export function ageGroupFilter(yearExpr, birthCol, keys) {
   return clauses.length ? `AND (${clauses.join(' OR ')})` : '';
 }
 
+// ── Seuravertailu on Neon ────────────────────────────────────────────────────
+// The six club-comparison metrics are too slow to compute live on Neon, so on
+// that backend they read the precomputed `sv_club_year_metrics` table (built by
+// db/build_seuravertailu_precompute.py) at grain (club, yr, gender, age_group)
+// with additive components. These helpers turn the app's gender / age-group
+// filters into predicates over that table; ratios are formed from the summed
+// components, matching the DuckDB path.
+function svGenderClause(gender) {
+  return gender === 'women' ? "AND gender = 'Woman'"
+       : gender === 'men'   ? "AND gender = 'Man'" : '';
+}
+function svAgeClause(ageGroupKeys) {
+  if (!ageGroupKeys || !ageGroupKeys.length) return '';
+  return `AND ag IN (${ageGroupKeys.map(k => `'${k}'`).join(', ')})`;
+}
+
 export async function queryClubYearlySwimmers(gender, ageGroupKeys) {
+  if (isNeon()) {
+    const rows = await query(`
+      SELECT club, yr, SUM(n_swimmers) AS swimmers
+      FROM sv_club_year_metrics
+      WHERE TRUE ${svGenderClause(gender)} ${svAgeClause(ageGroupKeys)}
+      GROUP BY club, yr HAVING SUM(n_swimmers) > 0
+      ORDER BY club, yr`);
+    return rows.map(r => ({ club: String(r.club), yr: Number(r.yr), swimmers: Number(r.swimmers) }));
+  }
   const gf = gender === 'women' ? "AND swimmer_gender = 'Woman'"
            : gender === 'men'   ? "AND swimmer_gender = 'Man'"
            : '';
@@ -684,6 +718,20 @@ export async function queryClubYearlySwimmers(gender, ageGroupKeys) {
 }
 
 export async function queryClubYearlyImprovers(gender, ageGroupKeys) {
+  if (isNeon()) {
+    const rows = await query(`
+      SELECT club, yr, SUM(imp_eligible) AS swimmers, SUM(imp_improvers) AS improvers,
+        ROUND(100.0 * SUM(imp_improvers) / NULLIF(SUM(imp_eligible), 0), 1) AS pct
+      FROM sv_club_year_metrics
+      WHERE TRUE ${svGenderClause(gender)} ${svAgeClause(ageGroupKeys)}
+      GROUP BY club, yr HAVING SUM(imp_eligible) > 0
+      ORDER BY club, yr`);
+    return rows.map(r => ({
+      club: String(r.club), yr: Number(r.yr),
+      swimmers: Number(r.swimmers), improvers: Number(r.improvers),
+      pct: r.pct != null ? Number(r.pct) : null,
+    }));
+  }
   const gf = gender === 'women' ? "AND swimmer_gender = 'Woman'"
            : gender === 'men'   ? "AND swimmer_gender = 'Man'"
            : '';
@@ -731,6 +779,22 @@ export async function queryClubYearlyImprovers(gender, ageGroupKeys) {
 }
 
 export async function queryClubYearlyPoints(gender, ageGroupKeys) {
+  if (isNeon()) {
+    const rows = await query(`
+      SELECT club, yr,
+        ROUND(SUM(pts_sum_aqua)    / NULLIF(SUM(pts_cnt_aqua),    0), 2) AS avg_aqua,
+        ROUND(SUM(pts_sum_rudolph) / NULLIF(SUM(pts_cnt_rudolph), 0), 2) AS avg_rudolph,
+        ROUND(SUM(pts_sum_suil)    / NULLIF(SUM(pts_cnt_suil),    0), 2) AS avg_suil
+      FROM sv_club_year_metrics
+      WHERE TRUE ${svGenderClause(gender)} ${svAgeClause(ageGroupKeys)}
+      GROUP BY club, yr ORDER BY club, yr`);
+    return rows.map(r => ({
+      club: String(r.club), yr: Number(r.yr),
+      avg_aqua:    r.avg_aqua    != null ? Number(r.avg_aqua)    : null,
+      avg_rudolph: r.avg_rudolph != null ? Number(r.avg_rudolph) : null,
+      avg_suil:    r.avg_suil    != null ? Number(r.avg_suil)    : null,
+    }));
+  }
   const gf = gender === 'women' ? "AND swimmer_gender = 'Woman'"
            : gender === 'men'   ? "AND swimmer_gender = 'Man'"
            : '';
@@ -784,6 +848,19 @@ export async function queryClubYearlyPoints(gender, ageGroupKeys) {
 }
 
 export async function queryClubYearlyRetention(gender, ageGroupKeys) {
+  if (isNeon()) {
+    const rows = await query(`
+      SELECT club, yr,
+        ROUND(100.0 * SUM(ret_returning) / NULLIF(SUM(ret_base), 0), 1) AS retention_pct
+      FROM sv_club_year_metrics
+      WHERE TRUE ${svGenderClause(gender)} ${svAgeClause(ageGroupKeys)}
+      GROUP BY club, yr HAVING SUM(ret_base) > 0
+      ORDER BY club, yr`);
+    return rows.map(r => ({
+      club: String(r.club), yr: Number(r.yr),
+      retention_pct: r.retention_pct != null ? Number(r.retention_pct) : null,
+    }));
+  }
   const gf = gender === 'women' ? "AND swimmer_gender = 'Woman'"
            : gender === 'men'   ? "AND swimmer_gender = 'Man'"
            : '';
@@ -926,7 +1003,7 @@ export async function queryAnalyysiAgeStructure(club, year) {
     FROM 'results.parquet'
     WHERE club = '${c}' AND ${seasonExpr()} IN (${year - 1}, ${year})
       AND birth_year IS NOT NULL
-    GROUP BY age, yr HAVING age BETWEEN 0 AND 20
+    GROUP BY age, yr HAVING ${seasonAgeExpr()} BETWEEN 0 AND 20
     ORDER BY yr, age
   `);
   const toArr = yr => rows.filter(r => Number(r.yr) === yr).map(r => ({ age: Number(r.age), count: Number(r.cnt) }));
@@ -934,6 +1011,20 @@ export async function queryAnalyysiAgeStructure(club, year) {
 }
 
 export async function queryClubYearlyGenderSplit(ageGroupKeys) {
+  if (isNeon()) {
+    const rows = await query(`
+      SELECT club, yr,
+        COALESCE(SUM(n_swimmers) FILTER (WHERE gender = 'Woman'), 0) AS women,
+        SUM(n_swimmers) AS total
+      FROM sv_club_year_metrics
+      WHERE TRUE ${svAgeClause(ageGroupKeys)}
+      GROUP BY club, yr HAVING SUM(n_swimmers) > 0
+      ORDER BY club, yr`);
+    return rows.map(r => ({
+      club: String(r.club), yr: Number(r.yr),
+      women_pct: r.total > 0 ? Math.round(100 * Number(r.women) / Number(r.total) * 10) / 10 : null,
+    }));
+  }
   const af = ageGroupFilter(seasonAgeYearExpr(), 'birth_year', ageGroupKeys);
   const rows = await query(`
     SELECT club, ${seasonExpr()} AS yr,
@@ -942,7 +1033,7 @@ export async function queryClubYearlyGenderSplit(ageGroupKeys) {
     FROM 'results.parquet'
     WHERE club IS NOT NULL AND club != '' ${af}
     GROUP BY club, yr
-    HAVING total > 0
+    HAVING COUNT(DISTINCT swimmer_id) > 0
     ORDER BY club, yr
   `);
   return rows.map(r => ({
@@ -960,6 +1051,7 @@ export async function queryClubCohortDistribution(clubs, year, gender) {
   const clubList = clubs.map(c => `'${c.replace(/'/g, "''")}'`).join(', ');
   const ageYr = Math.min(year + 1, NOW_YEAR);   // season-end (spring) age year, capped if underway
   const rows = await query(`
+    SELECT club, age_group, cnt FROM (
     SELECT club,
       CASE
         WHEN (${ageYr} - birth_year) BETWEEN 10 AND 12 THEN 'rollot'
@@ -974,7 +1066,7 @@ export async function queryClubCohortDistribution(clubs, year, gender) {
       AND ${seasonExpr()} = ${year}
       AND club IS NOT NULL AND club != '' ${gf}
     GROUP BY club, age_group
-    HAVING age_group IS NOT NULL
+    ) t WHERE age_group IS NOT NULL
   `);
   return rows.map(r => ({ club: String(r.club), age_group: String(r.age_group), cnt: Number(r.cnt) }));
 }
@@ -1112,10 +1204,16 @@ export function valueAddSql({ gender, ageGroupKeys = [], outSelect, outGroup, ha
 }
 
 export async function queryClubDevelopmentIndex(gender, ageGroupKeys) {
-  const rows = await query(valueAddSql({
-    gender, ageGroupKeys,
-    outSelect: 'club, yr,', outGroup: 'club, yr', having: VA_MIN_CLUB_N,
-  }));
+  const rows = isNeon()
+    ? await query(`
+        SELECT club, yr, SUM(di_sum_residual) / NULLIF(SUM(di_cnt), 0) AS value, SUM(di_cnt) AS n
+        FROM sv_club_year_metrics
+        WHERE TRUE ${svGenderClause(gender)} ${svAgeClause(ageGroupKeys)}
+        GROUP BY club, yr HAVING SUM(di_cnt) >= ${VA_MIN_CLUB_N}`)
+    : await query(valueAddSql({
+        gender, ageGroupKeys,
+        outSelect: 'club, yr,', outGroup: 'club, yr', having: VA_MIN_CLUB_N,
+      }));
   const map = {};
   rows.forEach(r => {
     const club = String(r.club);

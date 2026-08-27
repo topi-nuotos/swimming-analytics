@@ -1,0 +1,25 @@
+# Only the static site (web/) and the serverless function (api/) need to ship.
+# Everything below is local tooling, data-build scripts, or secrets — keep it off
+# the deployment. db/ in particular holds the read-only DSN file.
+db/
+mock_data/
+.venv/
+__pycache__/
+tests/
+scraper/
+rudolph_points/
+openspec/
+app/
+.github/
+.claude/
+*.duckdb
+*.duckdb.wal
+swimming_analytics.db
+*.py
+generate_mock_data.py
+web/data-real/
+
+# Python project markers — keep Vercel from detecting this as a Python app
+pyproject.toml
+uv.lock
+.python-version

@@ -1,8 +1,10 @@
 name: Deploy to GitHub Pages
 
 on:
-  push:
-    branches: [main]
+  # Auto-deploy on push is disabled: the app now ships via Vercel (static site +
+  # /api proxy on one origin). This job is kept for manual runs only. Note a
+  # GitHub Pages build would need AQUA_API_BASE pointed at the Vercel URL, and the
+  # mock Parquet under web/data-mock/ has been removed.
   workflow_dispatch:
 
 permissions:

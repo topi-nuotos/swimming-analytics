@@ -1,10 +1,50 @@
-// ── DuckDB-WASM connection layer ─────────────────────────────────────────────
-// Owns the database handle and the low-level query() helper. Parquet paths are
-// resolved relative to web/ (this module lives in web/db/, hence the '../').
+// ── Data access layer ────────────────────────────────────────────────────────
+// Owns the database handle and the low-level query() helper. Two backends share
+// one query() interface and ONE SQL dialect (DuckDB's):
+//   * 'duckdb' — reads Parquet files in-browser via DuckDB-WASM (always used for
+//     REAL data; also the offline fallback for mock data).
+//   * 'neon'   — sends the same SQL to the read-only Neon proxy (mock data, when
+//     API_BASE is configured). The proxy's Postgres has a compatibility shim so
+//     the DuckDB SQL runs unchanged; only the `'*.parquet'` table names are
+//     rewritten to relation names here.
+import { API_BASE } from '../config.js';
 
 let db = null;
+let backend = 'duckdb';
+
+// DuckDB registers Parquet files under these quoted names; Neon exposes the same
+// data as tables/views. `results.parquet`/`cohort_results.parquet` map to views
+// that reconstruct the original (denormalized) column shape.
+const PG_TABLE_MAP = {
+  "'results.parquet'":            'results_full',
+  "'cohort_results.parquet'":     'cohort_results',
+  "'swimmers.parquet'":           'swimmers_src',
+  "'rudolph_tables.parquet'":     'rudolph_tables',
+  "'dev_curve.parquet'":          'dev_curve',
+  "'dev_index_curves.parquet'":   'dev_index_curves',
+  "'dev_index_swimmers.parquet'": 'dev_index_swimmers',
+};
+
+function toPostgres(sql) {
+  let out = sql;
+  for (const [name, rel] of Object.entries(PG_TABLE_MAP)) out = out.split(name).join(rel);
+  return out;
+}
+
+async function apiQuery(sql) {
+  const res = await fetch(`${API_BASE}/api/query`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sql: toPostgres(sql) }),
+  });
+  let data = {};
+  try { data = await res.json(); } catch { /* non-JSON error body */ }
+  if (!res.ok) throw new Error(data.error || `API error ${res.status}`);
+  return data.rows || [];
+}
 
 export async function query(sql) {
+  if (backend === 'neon') return apiQuery(sql);
   if (!db) throw new Error('DB not ready');
   const conn = await db.connect();
   try {
@@ -31,6 +71,11 @@ export async function query(sql) {
 // True when the optional dev-index artifacts registered — Tab C's Kehitys
 // section is omitted entirely when false.
 let devIndexAvailable = false;
+// True when queries run against Neon (mock + proxy) rather than DuckDB-WASM.
+// The heavy Seuravertailu metrics read a precomputed table on Neon (too slow to
+// compute live there), so those query builders branch on this.
+export function isNeon() { return backend === 'neon'; }
+
 export function isDevIndexAvailable() { return devIndexAvailable; }
 
 // True when data-real/ exists on the server — checked once at startup.
@@ -50,6 +95,21 @@ export async function checkRealDataAvailable() {
 }
 
 export async function initDB() {
+  const useReal = realDataAvailable && localStorage.getItem('aqua_data_source') === 'real';
+
+  // Mock data is served by the Neon proxy (the local mock Parquet was removed),
+  // so mock always uses the 'neon' backend and skips DuckDB-WASM entirely. The
+  // request goes to `${API_BASE}/api/query`; API_BASE defaults to '' → the
+  // same-origin `/api/query` (Vercel serves the site and the function together),
+  // and can be overridden (e.g. ?api=…) for a split/local setup. Neon always
+  // carries the dev-index tables, so the Ikäluokka chart is available.
+  if (!useReal) {
+    backend = 'neon';
+    devIndexAvailable = true;
+    return;
+  }
+  backend = 'duckdb';
+
   const duckdb = await import('https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.29.0/+esm');
   const BUNDLES = duckdb.getJsDelivrBundles();
   const bundle  = await duckdb.selectBundle(BUNDLES);
@@ -59,7 +119,6 @@ export async function initDB() {
   db = new duckdb.AsyncDuckDB(logger, worker);
   await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
 
-  const useReal = realDataAvailable && localStorage.getItem('aqua_data_source') === 'real';
   const dataDir = useReal ? 'data-real/' : 'data-mock/';
   const base = new URL('../' + dataDir, import.meta.url).href;
   // Append Last-Modified as cache-buster so regenerated Parquet files are always fetched fresh.

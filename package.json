@@ -2,9 +2,13 @@
   "name": "mock-up-swimming-analytics",
   "version": "1.0.0",
   "description": "Swimming analytics web app — runs entirely in the browser via DuckDB-WASM",
+  "type": "module",
   "scripts": {
     "use-mock": "ln -sfn data-mock web/data && echo 'Switched to mock data. Reload the app.'",
     "use-real": "test -d web/data-real || (echo 'ERROR: web/data-real/ does not exist. Copy real Parquet files there first.' && exit 1) && ln -sfn data-real web/data && echo 'Switched to real data. Reload the app.'",
     "serve": "python3 -m http.server 8000"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^0.10.4"
   }
 }

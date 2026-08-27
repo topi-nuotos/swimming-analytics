@@ -32,9 +32,14 @@ rudolph_points/
 # Mock data symlink target (mock files are in web/data-mock/ and ARE committed)
 # web/data is a symlink; web/data-real/ holds real Parquet and is gitignored above
 
+# Node / Vercel — API proxy deps and local build state
+node_modules/
+.vercel/
+
 # Local tooling — not published
 .claude/
 mock_data/
 .vscode/
 openspec/
 **/openspec/
+.vercel
