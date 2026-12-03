@@ -84,8 +84,6 @@ async function loadSwimmerList() {
 }
 
 async function loadCountryBand(stroke, distance) {
-  const cf = courseFilter();
-  const gf = genderFilter();
   let birthYearFilter = '';
   DATA.cohortModeLabel = '';
 
@@ -107,82 +105,8 @@ async function loadCountryBand(stroke, distance) {
     }
   }
 
-  let sql;
-  if (FILTERS.yAxis === 'time') {
-    const off = scmToLcmOffset(stroke, distance);
-    sql = `
-      WITH swimmer_best AS (
-        SELECT
-          swimmer_id,
-          (YEAR(event_date) - birth_year) AS bin,
-          MIN(time_seconds + CASE WHEN course = 'SCM' THEN ${off} ELSE 0 END) AS best_time
-        FROM 'results.parquet'
-        WHERE stroke = '${stroke}'
-          AND distance = ${distance}
-          AND time_seconds > 0
-          ${cf}
-          ${gf}
-          ${birthYearFilter}
-        GROUP BY swimmer_id, bin
-      ),
-      binned AS (
-        SELECT
-          bin,
-          COUNT(*) AS cnt,
-          -quantile_cont(best_time, 0.9) AS low,
-          -quantile_cont(best_time, 0.5) AS median,
-          -quantile_cont(best_time, 0.1) AS high
-        FROM swimmer_best
-        GROUP BY bin
-      )
-      SELECT CAST(bin AS DOUBLE) + 0.5 AS age, low, median, high
-      FROM binned
-      WHERE bin BETWEEN 5 AND 30 AND cnt >= 5
-      ORDER BY bin
-    `;
-  } else {
-    const { colExpr, colFilter } = ptsColInfo();
-    sql = `
-      WITH swimmer_best AS (
-        SELECT
-          swimmer_id,
-          (YEAR(event_date) - birth_year) AS bin,
-          MAX(${colExpr}) AS best_pts
-        FROM 'results.parquet'
-        WHERE stroke = '${stroke}'
-          AND distance = ${distance}
-          AND time_seconds > 0
-          ${colFilter}
-          ${cf}
-          ${gf}
-          ${birthYearFilter}
-        GROUP BY swimmer_id, bin
-      ),
-      binned AS (
-        SELECT
-          bin,
-          COUNT(*) AS cnt,
-          quantile_cont(best_pts, 0.1) AS low,
-          quantile_cont(best_pts, 0.5) AS median,
-          quantile_cont(best_pts, 0.9) AS high
-        FROM swimmer_best
-        GROUP BY bin
-      )
-      SELECT CAST(bin AS DOUBLE) + 0.5 AS age, low, median, high
-      FROM binned
-      WHERE bin BETWEEN 5 AND 30 AND cnt >= 5
-      ORDER BY bin
-    `;
-  }
-
   try {
-    const rows = await query(sql);
-    DATA.countryRef = rows.map(r => ({
-      age:    Number(r.age),
-      low:    Number(r.low),
-      median: Number(r.median),
-      high:   Number(r.high),
-    }));
+    DATA.countryRef = await queryCountryRef(stroke, distance, birthYearFilter);
   } catch (err) {
     console.error('[countryBand] query failed:', err);
     DATA.countryRef = [];
