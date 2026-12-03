@@ -31,7 +31,7 @@ export const FILTERS = {
 };
 
 
-export const UI_STATE = { clubDropdownOpen: false, clubSearch: '', swimDropdownOpen: false, swimSearch: '', birthYearDropdownOpen: false, ageByDropdownOpen: false, seuraAgeDropdownOpen: false, tableSort: { col: 'date', dir: 'desc' }, rinnakkaisSort: { col: 'diff', dir: 'desc' }, kausiSort: { col: 'birth_year', dir: 'asc' }, kausiSearch: '', rinnakkaisView: 'analyysi', subView: { B: 'yleiskatsaus', C: 'kehitys' },
+export const UI_STATE = { railCollapsed: (() => { try { return localStorage.getItem('aqua_rail_collapsed') === '1'; } catch { return false; } })(), clubDropdownOpen: false, clubSearch: '', swimDropdownOpen: false, swimSearch: '', birthYearDropdownOpen: false, ageByDropdownOpen: false, seuraAgeDropdownOpen: false, tableSort: { col: 'date', dir: 'desc' }, rinnakkaisSort: { col: 'diff', dir: 'desc' }, kausiSort: { col: 'birth_year', dir: 'asc' }, kausiSearch: '', rinnakkaisView: 'analyysi', subView: { B: 'yleiskatsaus', C: 'kehitys' },
   // Kilpailut view (Tab E sub-view): expanded competitions, the Contest filter
   // selection + its dropdown, and the record window (2-year default vs all-time).
   kilpailutExpanded: [], kilpailutContests: [], kilpailutDropdownOpen: false, recordWindow: 'two' };
