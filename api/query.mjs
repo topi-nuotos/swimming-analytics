@@ -4,7 +4,7 @@
 // browser via DuckDB-WASM. This function lets the browser run the SAME analytical
 // SQL against Neon without ever seeing a DB credential: it connects with a
 // dedicated read-only role (`web_ro`) whose transactions are forced read-only and
-// carry a 15 s statement_timeout. The dataset is anonymized mock data that is
+// carry a 30 s statement_timeout (the handler itself gives up at 18 s). The dataset is anonymized mock data that is
 // already published publicly, so the only thing being protected here is the
 // connection credential, not the data.
 //
@@ -12,6 +12,7 @@
 //
 // POST { "sql": "SELECT ..." }  ->  200 { "rows": [...] }
 //                                    400 { "error": "..." }
+//                                    504 { "error": "query timed out ..." }
 
 import { neon, types } from '@neondatabase/serverless';
 
@@ -41,6 +42,10 @@ function validate(q) {
   return null;
 }
 
+// Must stay below the function's maxDuration (vercel.json) so we answer first.
+const QUERY_DEADLINE_MS = 18000;
+class QueryTimeout extends Error {}
+
 export default async function handler(req, res) {
   // Data is public + read-only, so a wildcard CORS origin is safe (no cookies).
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -59,10 +64,23 @@ export default async function handler(req, res) {
   const bad = validate(q.trim());
   if (bad) return res.status(400).json({ error: bad });
 
+  // Answer before Vercel kills the function (maxDuration 20 s in vercel.json; the
+  // web_ro statement_timeout is 30 s, so Postgres would cancel too late). A
+  // platform timeout returns Vercel's own 504 page WITHOUT our CORS headers,
+  // which the browser reports as a CORS failure instead of a timeout.
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new QueryTimeout()), QUERY_DEADLINE_MS);
+  });
   try {
-    const rows = await sql(q); // neon() called with a raw string → array of row objects
+    const rows = await Promise.race([sql(q), deadline]); // raw string → array of row objects
     return res.status(200).json({ rows });
   } catch (e) {
+    if (e instanceof QueryTimeout) {
+      return res.status(504).json({ error: `query timed out after ${QUERY_DEADLINE_MS / 1000} s` });
+    }
     return res.status(400).json({ error: String((e && e.message) || e) });
+  } finally {
+    clearTimeout(timer);
   }
 }
