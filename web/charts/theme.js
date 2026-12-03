@@ -3,6 +3,8 @@
 // and tooltip. Chart.js is lazy-loaded once and reused; colours are resolved from
 // the CSS design tokens so a token change still flows through to the charts.
 
+import { t } from '../i18n.js';
+
 // ── Lazy Chart.js loader ─────────────────────────────────────────────────────
 let _chartPromise = null;
 // Resolved Chart constructor, kept so destroyChartsIn() can run synchronously
@@ -44,53 +46,99 @@ export function destroyChartsIn(root) {
   });
 }
 
-// ── Design tokens, resolved to hex once ──────────────────────────────────────
-function cssVar(name, fallback) {
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return v || fallback;
+// ── Design tokens, resolved once from styles.css ──────────────────────────────
+// No colour is defined here: every value comes from a custom property in :root.
+function cssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
 let _tokens = null;
 
-// CHART_TOKENS — resolved hex pulled from styles.css custom properties.
+// CHART_TOKENS — resolved colours pulled from styles.css custom properties.
 export function chartTokens() {
   if (!_tokens) {
     _tokens = {
-      accent:   cssVar('--accent',      '#003087'),
-      accentInk:cssVar('--accent-ink',  '#001F52'),
-      teal:     cssVar('--accent-teal', '#0097A7'),
-      pin:      cssVar('--pin',         '#c2410c'),
-      muted:    cssVar('--muted',       '#52525b'),
-      line:     cssVar('--line',        '#d4d4d8'),
-      lineSoft: cssVar('--line-soft',   '#ececef'),
-      ok:       cssVar('--ok',          '#15803d'),
-      warn:     cssVar('--warn',        '#b45309'),
-      ink:      cssVar('--ink',         '#18181b'),
-      surface:  cssVar('--surface',     '#ffffff'),
+      accent:     cssVar('--accent'),
+      accentInk:  cssVar('--accent-ink'),
+      teal:       cssVar('--accent-teal'),
+      tealBright: cssVar('--teal-bright'),
+      pin:        cssVar('--pin'),
+      muted:      cssVar('--muted'),
+      muted2:     cssVar('--muted-2'),
+      line:       cssVar('--line'),
+      lineSoft:   cssVar('--line-soft'),
+      band:       cssVar('--band'),
+      ok:         cssVar('--ok'),
+      warn:       cssVar('--warn'),
+      ink:        cssVar('--ink'),
+      surface:    cssVar('--surface'),
     };
   }
   return _tokens;
 }
 
-// Translucent national-band fill, derived from the teal token.
-export function bandFill(alpha = 0.12) {
-  const t = chartTokens().teal;
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(t);
-  if (!m) return `rgba(0,151,167,${alpha})`;
-  const r = parseInt(m[1], 16), g = parseInt(m[2], 16), b = parseInt(m[3], 16);
-  return `rgba(${r},${g},${b},${alpha})`;
+// Apply an alpha to a #rrggbb or rgb()/rgba() colour string.
+export function alpha(color, a) {
+  let m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color || '');
+  if (m) return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${a})`;
+  m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(color || '');
+  if (m) return `rgba(${m[1]},${m[2]},${m[3]},${a})`;
+  return color;
 }
 
-// Single shared palette for comparison-swimmer overlays (was duplicated in
-// app.js and charts.js).
-export const PALETTE = ['#0f766e', '#7c3aed', '#b45309', '#0369a1', '#be185d'];
+// Mix a #rrggbb colour toward white by `amt` (0–1); returns a hex string.
+export function tint(color, amt) {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color || '');
+  if (!m) return color;
+  const mix = c => Math.round(parseInt(c, 16) + (255 - parseInt(c, 16)) * amt).toString(16).padStart(2, '0');
+  return `#${mix(m[1])}${mix(m[2])}${mix(m[3])}`;
+}
+
+// Translucent national-band fill, derived from the bright teal token.
+export function bandFill(a = 0.16) {
+  return alpha(chartTokens().tealBright, a);
+}
+
+// Vertical teal gradient for the area under a single primary series.
+// Scriptable: Chart.js calls it with the chart context once the chart area is known.
+export function tealAreaFill(ctx) {
+  const { chart } = ctx;
+  const area = chart.chartArea;
+  if (!area) return 'transparent';
+  const g = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+  const c = chartTokens().tealBright;
+  g.addColorStop(0, alpha(c, 0.26));
+  g.addColorStop(1, alpha(c, 0));
+  return g;
+}
+
+// A palette read lazily from numbered custom properties (--series-1, --series-2…),
+// so it is resolved after the stylesheet applies. Behaves like a plain array.
+function tokenPalette(prefix, n) {
+  const arr = [];
+  const fill = () => { if (!arr.length) for (let i = 1; i <= n; i++) arr.push(cssVar(`${prefix}${i}`)); };
+  return new Proxy(arr, { get(t, k) { fill(); return Reflect.get(t, k); } });
+}
+
+// Single shared palette for comparison overlays (clubs, compared swimmers).
+export const PALETTE = tokenPalette('--series-', 5);
+// Dash pattern per palette slot: the 3rd series onward is also dashed, so lines
+// stay distinguishable without leaving the blue/teal family.
+export const PALETTE_DASH = [[], [], [6, 4], [2, 3], [8, 3, 2, 3]];
+export const seriesDash = i => PALETTE_DASH[i % PALETTE_DASH.length];
+// Inline style for a legend line swatch matching series i.
+export const seriesSwatchStyle = i =>
+  `color:${PALETTE[i % PALETTE.length]};border-top-style:${['solid', 'solid', 'dashed', 'dotted', 'dashed'][i % 5]}`;
+
+// Categorical palette for birth-year cohorts (Ikäryhmävertailu).
+export const AGE_PALETTE = tokenPalette('--cohort-', 8);
 
 // ── Global Chart.js defaults (set once) ──────────────────────────────────────
 function applyDefaults(Chart) {
   const T = chartTokens();
   Chart.defaults.font.family =
     "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif";
-  Chart.defaults.font.size = 11;
+  Chart.defaults.font.size = 12;
   Chart.defaults.color = T.muted;
   // Render synchronously, not through Chart.js's animation loop. The animated
   // path defers the actual paint to a shared requestAnimationFrame; during rapid
@@ -114,11 +162,12 @@ export function sharedOptions() {
       legend: { display: false },
       tooltip: {
         backgroundColor: T.ink,
-        cornerRadius: 6,
-        padding: 8,
+        cornerRadius: 8,
+        padding: 10,
         displayColors: false,
-        titleColor: '#fff',
-        bodyColor: '#fff',
+        titleColor: T.surface,
+        bodyColor: T.surface,
+        titleFont: { weight: '600' },
       },
     },
     scales: {
@@ -126,7 +175,7 @@ export function sharedOptions() {
         type: 'linear',
         grid: { display: false },
         border: { color: T.line },
-        ticks: { color: T.muted, maxRotation: 0, autoSkipPadding: 12 },
+        ticks: { color: T.muted, maxRotation: 0, autoSkipPadding: 12, padding: 6 },
       },
       y: {
         grid: { color: T.lineSoft, drawTicks: false },
@@ -176,10 +225,35 @@ export async function makeChart(container, config) {
     canvas.setAttribute('aria-label', config.ariaLabel);
   }
   const options = deepMerge(sharedOptions(), config.options || {});
+  // Draw in once, at creation only. Skipped under reduced motion and in hidden
+  // tabs (the animation frame would never run and the chart would stay blank).
+  const drawIn = config.drawIn !== false && !REDUCE_MOTION.matches && !document.hidden;
+  if (drawIn) options.animation = { duration: DRAW_IN_MS, easing: 'easeOutQuart' };
   const chart = new Chart(canvas, { type: config.type, data: config.data, options, plugins: config.plugins || [] });
+  // Keep the config this chart was built from, so the enlarge view can rebuild
+  // the same chart as a separate instance.
+  chart.$aqua = { type: config.type, data: config.data, options, plugins: config.plugins || [], ariaLabel: config.ariaLabel };
+  // Reachable synchronously from the canvas: the enlarge click must snapshot
+  // the chart before the app's own click handler can re-render the page.
+  canvas.$aquaChart = chart;
+  if (config.enlarge !== false) addEnlargeButton(container);
   ensurePainted(chart, container);
+  if (drawIn) {
+    // After the draw-in, turn animation off for this instance so in-place
+    // updates (filter changes) repaint immediately and never replay it. The
+    // timer also force-finishes a draw-in whose frames were starved.
+    setTimeout(() => {
+      if (!chart.canvas || !chart.canvas.isConnected) return;
+      chart.options.animation = false;
+      chart.stop();
+      chart.update('none');
+    }, DRAW_IN_MS + 180);
+  }
   return chart;
 }
+
+const DRAW_IN_MS = 600;
+const REDUCE_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 // Guarantee the chart actually paints. Even with animation disabled, a chart
 // created during an unsettled layout (cold load: the grid column width isn't
@@ -209,6 +283,7 @@ export async function upsertChart(reg, key, container, config) {
     prev.data.labels = config.data.labels;
     prev.data.datasets = config.data.datasets;
     prev.options = deepMerge(sharedOptions(), config.options || {});
+    if (prev.$aqua) Object.assign(prev.$aqua, { data: prev.data, options: prev.options });
     prev.update();
     return prev;
   }
@@ -216,4 +291,23 @@ export async function upsertChart(reg, key, container, config) {
   const chart = await makeChart(container, config);
   reg.set(key, chart);
   return chart;
+}
+
+// ── Enlarge button ───────────────────────────────────────────────────────────
+// Every chart card gets one expand button (top-right). The dialog itself lives
+// in ui/chartDialog.js and reads the chart back from the card's canvas.
+const CARD_SEL = '.seura-chart-block, .age-chart-card, .card';
+const ENLARGE_ICON = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5h3.5V6M6 13.5H2.5V10M13.5 2.5L9 7M2.5 13.5L7 9"/></svg>';
+function addEnlargeButton(container) {
+  const card = container.closest(CARD_SEL);
+  if (!card || card.querySelector(':scope > .chart-enlarge')) return;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'chart-enlarge';
+  btn.setAttribute('aria-label', t('chartEnlarge'));
+  btn.title = t('chartEnlarge');
+  btn.setAttribute('aria-haspopup', 'dialog');
+  btn.innerHTML = ENLARGE_ICON;
+  card.classList.add('has-enlarge');
+  card.appendChild(btn);
 }

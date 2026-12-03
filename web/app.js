@@ -1,6 +1,6 @@
 import { renderHeroChart, renderMiniChart } from './charts/trajectory.js';
 import { renderSeuraLineChart, renderSeuraBarChart, renderSeuraAgeBarChart, renderSeuraCohortChart, renderClubOnCountryChart, renderDivergingBarChart } from './charts/clubCharts.js';
-import { PALETTE, destroyChartsIn } from './charts/theme.js';
+import { PALETTE, seriesDash, seriesSwatchStyle, destroyChartsIn } from './charts/theme.js';
 import { renderKehityskaarChart, renderJakaumaChart, renderUimarimaara } from './charts/ageGroups.js';
 import { renderHeader, renderSidebar, renderSubTabs, renderFilterBar, renderSwimmerRail, renderCompareDropdown, renderCompareSection } from './components.js';
 import { renderDevIndexChart } from './charts/devIndex.js';
@@ -13,6 +13,7 @@ import { renderViestikone, loadViestikoneData, handleViestikoneClick, handleVies
 // ── i18n ───────────────────────────────────────────────────────────────────
 
 import { t } from './i18n.js';
+import { initShell, applyRail, positionSubtabs, animatePageEnter } from './ui/shell.js';
 import { formatSeconds, normalizeCourse, fmtRudolph, formatDate, seasonLabel } from './format.js';
 
 
@@ -1535,11 +1536,11 @@ function renderRinnakkaisVertailu() {
             </div>
             <div class="chart-legend">
               <div class="legend-item">
-                <svg width="22" height="10"><line x1="0" y1="5" x2="22" y2="5" stroke="#52525b" stroke-width="2" stroke-dasharray="4,3"/></svg>
+                <svg width="22" height="10"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--muted)" stroke-width="2" stroke-dasharray="4,3"/></svg>
                 <span>${t('legendCountryMed')}</span>
               </div>
               <div class="legend-item">
-                <svg width="22" height="10"><rect width="22" height="10" fill="#e5e7eb" opacity="0.8"/></svg>
+                <svg width="22" height="10"><rect width="22" height="10" fill="var(--band)"/></svg>
                 <span>${t('legendCountryBand')}</span>
               </div>
               <div class="legend-item">
@@ -1547,7 +1548,7 @@ function renderRinnakkaisVertailu() {
                 <span>${t('legendCurrBest')}</span>
               </div>
               <div class="legend-item">
-                <svg width="14" height="14"><circle cx="7" cy="7" r="4" fill="none" stroke="#71717a" stroke-width="1.5"/></svg>
+                <svg width="14" height="14"><circle cx="7" cy="7" r="4" fill="none" stroke="var(--muted)" stroke-width="1.5"/></svg>
                 <span>${t('legendPrevBest')}</span>
               </div>
             </div>
@@ -1629,10 +1630,11 @@ function renderClubListTable() {
     const selIdx = SEURA_STATE.selectedClubs.indexOf(r.club);
     const sel = selIdx >= 0;
     const color = sel ? PALETTE[selIdx % PALETTE.length] : null;
-    const style = color ? `border-left:3px solid ${color};background:${color}18` : '';
+    // Selection shows as the club's series swatch (matches its chart line).
+    const swatch = `<span class="row-swatch${sel ? ' on' : ''}" aria-hidden="true"${color ? ` style="background:${color};border-color:${color}"` : ''}></span>`;
     return `<tr class="seura-club-row${sel ? ' seura-club-row--selected' : ''}"
-               data-seura-club="${r.club.replace(/"/g, '&quot;')}" style="${style}">
-      <td class="seura-club-name">${r.club}</td>
+               data-seura-club="${r.club.replace(/"/g, '&quot;')}">
+      <td class="seura-club-name"><span class="club-cell">${swatch}${r.club}</span></td>
       <td class="seura-club-num">${r.swimmers.toLocaleString()}</td>
       ${!isPerf ? `<td class="seura-club-num">${r.muutos != null ? (r.muutos > 0 ? '+' : '') + r.muutos.toLocaleString() : '–'}</td>` : ''}
       <td class="seura-club-num">${r.retention != null ? r.retention.toFixed(1) + ' %' : '–'}</td>
@@ -1740,7 +1742,7 @@ function renderSeuraCharts() {
   if (legendEl) {
     legendEl.innerHTML = selected.map((club, i) =>
       `<span class="seura-legend-item">
-        <span class="seura-legend-dot" style="background:${PALETTE[i % PALETTE.length]}"></span>${club}<button class="seura-legend-remove" data-deselect-club="${club}" title="Remove">×</button>
+        <span class="seura-legend-dot" style="${seriesSwatchStyle(i)}" aria-hidden="true"></span>${club}<button class="seura-legend-remove" data-deselect-club="${club}" title="Remove">×</button>
       </span>`
     ).join('');
   }
@@ -1839,7 +1841,7 @@ function renderSeuravertailu() {
       ? `Poista ${club} vertailusta`
       : `Remove ${club} from comparison`;
     return `<span class="seura-legend-item">
-      <span class="seura-legend-dot" style="background:${PALETTE[i % PALETTE.length]}"></span>${club}<button class="seura-legend-remove" data-deselect-club="${club}" aria-label="${removeLabel}">×</button>
+      <span class="seura-legend-dot" style="${seriesSwatchStyle(i)}" aria-hidden="true"></span>${club}<button class="seura-legend-remove" data-deselect-club="${club}" aria-label="${removeLabel}">×</button>
     </span>`;
   }).join('');
 
@@ -1886,7 +1888,7 @@ function renderSeuravertailu() {
         <span style="position:relative;display:inline-flex">
         <button class="club-select-btn${SEURA_STATE.ageGroups.length > 0 ? ' active' : ''}" id="seura-age-picker-btn"
           aria-expanded="${UI_STATE.seuraAgeDropdownOpen}" aria-haspopup="listbox" style="min-width:200px">${ageLabel}<span aria-hidden="true"> ▾</span></button>
-        <div id="seura-age-dropdown" role="listbox" aria-label="${t('filterAgeGroup')}" aria-multiselectable="true" style="display:${UI_STATE.seuraAgeDropdownOpen ? 'block' : 'none'};position:absolute;top:calc(100% + 4px);left:0;min-width:160px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm);z-index:200;max-height:280px;overflow-y:auto;box-shadow:0 4px 16px rgba(0,0,0,0.1)">
+        <div id="seura-age-dropdown" role="listbox" aria-label="${t('filterAgeGroup')}" aria-multiselectable="true" style="display:${UI_STATE.seuraAgeDropdownOpen ? 'block' : 'none'};min-width:160px;max-height:280px" class="dropdown-panel">
           ${SEURA_STATE.ageGroups.length > 0 ? `<button class="compare-option" data-seura-age-clear="1" style="display:block;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--line-soft);color:var(--muted);font-size:11px;padding:5px 10px;cursor:pointer">${FILTERS.lang === 'fi' ? 'Tyhjennä valinta' : 'Clear selection'}</button>` : ''}
           ${AGE_GROUPS.map(g => {
             const on = SEURA_STATE.ageGroups.includes(g.key);
@@ -2022,13 +2024,13 @@ function renderKPIRow() {
   }
 
   // Stat 3 — career progress (first vs last point in trajectory)
-  let progressVal = '–', progressSub = '';
+  let progressVal = '–', progressSub = '', progressTrend = null;
   if (traj.length >= 2) {
     const diff = traj[traj.length - 1].pts - traj[0].pts;
+    // diff > 0 is an improvement on every axis (time is stored as negative seconds)
+    progressTrend = diff > 0 ? 'up' : diff < 0 ? 'down' : null;
     if (yAxis === 'time') {
-      // diff > 0 means last pts > first pts (less negative = faster → improvement)
-      const improved = diff > 0;
-      progressVal = (improved ? '↑ ' : '↓ ') + formatSeconds(Math.abs(diff));
+      progressVal = (diff > 0 ? '−' : '+') + formatSeconds(Math.abs(diff));
     } else if (yAxis === 'rudolph') {
       progressVal = (diff >= 0 ? '+' : '') + Number(diff).toFixed(1) + ' rp';
     } else if (yAxis === 'suil') {
@@ -2040,28 +2042,31 @@ function renderKPIRow() {
   }
 
   // Stat 4 — latest development index (Kehitysindeksi) for the current event
-  let devVal = '–', devSub = '';
+  let devVal = '–', devSub = '', devTrend = null;
   const dev = DATA.swimmerDevIndex;
   if (dev && isFinite(dev.index)) {
     devVal = (dev.index > 0 ? '+' : '') + dev.index.toFixed(1);
     devSub = String(dev.year);
+    devTrend = dev.index > 0 ? 'up' : dev.index < 0 ? 'down' : null;
   }
 
   const kpis = [
     { label: t('stat1'), value: bestVal,     sub: bestSub     },
     { label: t('stat2'), value: rankVal,     sub: rankSub     },
-    { label: t('stat3'), value: progressVal, sub: progressSub },
-    { label: t('stat4'), value: devVal,      sub: devSub      },
+    { label: t('stat3'), value: progressVal, sub: progressSub, trend: progressTrend },
+    { label: t('stat4'), value: devVal,      sub: devSub,      trend: devTrend },
   ];
 
+  // Signed KPIs carry their sub-label inside an up/down pill.
+  const pill = k => `<span class="kpi-pill kpi-pill--${k.trend}"><span aria-hidden="true">${k.trend === 'up' ? '↑' : '↓'}</span>${k.sub ? ` ${k.sub}` : ''}</span>`;
   return `
     <div class="kpi-row">
       ${kpis.map(k => `
         <div class="card kpi-card">
           <div class="kpi-k">${k.label}</div>
           <div class="kpi-v-row">
-            <span class="kpi-v" style="${k.small ? 'font-size:16px' : ''}">${k.value}</span>
-            ${k.sub ? `<span class="kpi-v-sub">${k.sub}</span>` : ''}
+            <span class="kpi-v num">${k.value}</span>
+            ${k.trend ? pill(k) : k.sub ? `<span class="kpi-v-sub">${k.sub}</span>` : ''}
           </div>
         </div>
       `).join('')}
@@ -2085,16 +2090,16 @@ function renderHeroSection() {
   const legendItems = [
     `<span class="legend-item"><span class="legend-swatch band"></span>${t('legendBand')}</span>`,
     `<span class="legend-item">
-       <svg width="20" height="10"><line x1="0" y1="5" x2="20" y2="5" stroke="#52525b" stroke-width="1.5" stroke-dasharray="4 3"/></svg>
+       <svg width="20" height="10"><line x1="0" y1="5" x2="20" y2="5" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3"/></svg>
        ${t('legendCountry')}${DATA.cohortModeLabel ? ' ' + DATA.cohortModeLabel : ''}
      </span>`,
     `<span class="legend-item">
-       <svg width="20" height="10"><line x1="0" y1="5" x2="20" y2="5" stroke="var(--pin)" stroke-width="2.5"/></svg>
+       <svg width="20" height="10"><line x1="0" y1="5" x2="20" y2="5" stroke="var(--accent)" stroke-width="2.5"/></svg>
        ${t('legendPinned')}
      </span>`,
     ...compareData.map((c, i) =>
       `<span class="legend-item">
-         <svg width="20" height="10"><line x1="0" y1="5" x2="20" y2="5" stroke="${PALETTE[i % PALETTE.length]}" stroke-width="2"/></svg>
+         <svg width="20" height="10"><line x1="0" y1="5" x2="20" y2="5" stroke="${PALETTE[(i + 1) % PALETTE.length]}" stroke-width="2" stroke-dasharray="${seriesDash((i + 1) % PALETTE.length).join(' ')}"/></svg>
          ${c.name}
        </span>`
     ),
@@ -2163,7 +2168,7 @@ function renderDevIndexSection() {
        ${t('devIdxLine')}
      </span>`,
     `<span class="legend-item">
-       <svg width="20" height="10"><line x1="0" y1="5" x2="20" y2="5" stroke="#52525b" stroke-width="1.5" stroke-dasharray="4 3"/></svg>
+       <svg width="20" height="10"><line x1="0" y1="5" x2="20" y2="5" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3"/></svg>
        ${t('devIdxMedian')}
      </span>`,
   ];
@@ -2394,7 +2399,7 @@ function renderAgeFilterPanel() {
         <button class="club-select-btn${AGE_VIEW.birthYears.length > 0 ? ' active' : ''}" id="age-by-picker-btn"
           aria-expanded="${UI_STATE.ageByDropdownOpen}" aria-haspopup="listbox" style="min-width:200px">${byLabel}<span aria-hidden="true"> ▾</span></button>
         ${UI_STATE.ageByDropdownOpen ? `
-        <div id="age-by-dropdown" role="listbox" style="position:absolute;top:calc(100% + 4px);left:0;min-width:160px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm);z-index:200;max-height:280px;overflow-y:auto;box-shadow:0 4px 16px rgba(0,0,0,0.1)">
+        <div id="age-by-dropdown" role="listbox" style="min-width:160px;max-height:280px" class="dropdown-panel">
           ${AGE_VIEW.birthYears.length > 0 ? `<button class="compare-option" id="age-by-clear-btn" style="display:block;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--line-soft);color:var(--muted);font-size:11px;padding:5px 10px;cursor:pointer">${FILTERS.lang === 'fi' ? 'Tyhjennä valinta' : 'Clear selection'}</button>` : ''}
           ${byYears.map(y => {
             const sel = AGE_VIEW.birthYears.includes(y);
@@ -2468,8 +2473,8 @@ function renderIkaryhmaVertailu() {
     sortedBy.map((by, i) => `<span class="age-legend-item"><span class="age-legend-swatch" style="background:${AGE_PALETTE[i % AGE_PALETTE.length]}"></span>${by}</span>`).join('')
   }</div>`;
   const genderLegend = (empty || AGE_VIEW.gender !== 'all') ? '' : `<div class="age-legend">
-    <span class="age-legend-item"><span class="age-legend-swatch" style="background:#5a6b73"></span>${t('ageLegendNaiset')} (${FILTERS.lang === 'fi' ? 'tumma sävy' : 'darker'})</span>
-    <span class="age-legend-item"><span class="age-legend-swatch" style="background:#aebfc4"></span>${t('ageLegendMiehet')} (${FILTERS.lang === 'fi' ? 'vaalea sävy' : 'lighter'})</span>
+    <span class="age-legend-item"><span class="age-legend-swatch" style="background:var(--series-women)"></span>${t('ageLegendNaiset')} (${FILTERS.lang === 'fi' ? 'tumma sävy' : 'darker'})</span>
+    <span class="age-legend-item"><span class="age-legend-swatch" style="background:var(--series-men)"></span>${t('ageLegendMiehet')} (${FILTERS.lang === 'fi' ? 'vaalea sävy' : 'lighter'})</span>
   </div>`;
   const uimaritLegend = cohortLegend + genderLegend;
 
@@ -2557,10 +2562,9 @@ function renderMain() {
   destroyChartsIn(main);
   main.innerHTML = warnHtml + buildPageHtml();
 
-  // Re-trigger the page-enter animation (force reflow so the keyframe replays).
-  main.classList.remove('anim-fade-up');
-  void main.offsetWidth;
-  main.classList.add('anim-fade-up');
+  // Page-enter motion (skipped in hidden tabs and under reduced motion).
+  animatePageEnter(main);
+  positionSubtabs(main);
 
   writeHash();
   if (FILTERS.activeTab === 'INFO') {
@@ -2600,6 +2604,7 @@ function render() {
       </div>`;
   }
   renderShell();
+  applyRail();
   renderMain();
   attachEvents();
 }
@@ -2743,6 +2748,7 @@ let _delegatedEventsAttached = false;
 function attachEvents() {
   if (_delegatedEventsAttached) return;
   _delegatedEventsAttached = true;
+  initShell();
   const isBE = () => FILTERS.activeTab === 'B' || FILTERS.activeTab === 'E';
   const isKilpailut = () => FILTERS.activeTab === 'E' && UI_STATE.rinnakkaisView === 'kilpailut';
   // On the Kilpailut view, filter changes should re-run the query and refresh the
