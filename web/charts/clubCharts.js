@@ -42,13 +42,20 @@ export async function renderSeuraLineChart(containerId, seriesArr, yLabel, fixed
   if (!series.some(s => s.points.length)) { release(containerId); el.innerHTML = ''; return; }
   const isPercent = yLabel === '%';
 
+  // Align every series to the same year list (null where a club has no data).
+  // The shared hover mode is 'index', which pairs points by ARRAY POSITION: with
+  // ragged series a club that starts later (e.g. data only from 2021) had its
+  // first point highlighted/listed under the hovered 2014 season.
+  const years = [...new Set(series.flatMap(s => s.points.map(p => p.yr)))].sort((a, b) => a - b);
   const datasets = series.map((s, i) => {
     const color = PALETTE[i % PALETTE.length];
+    const byYr = new Map(s.points.map(p => [p.yr, p.y]));
     return {
       label: s.club || '',
-      data: s.points.map(p => ({ x: p.yr, y: p.y })),
+      data: years.map(yr => ({ x: yr, y: byYr.has(yr) ? byYr.get(yr) : null })),
+      spanGaps: true,  // keep joining across a missing middle season, as before
       borderColor: color, backgroundColor: color, borderWidth: 2, tension: 0.3,
-      pointRadius: s.points.map(p => highlightYear != null && p.yr === highlightYear ? 5 : 3),
+      pointRadius: years.map(yr => highlightYear != null && yr === highlightYear ? 5 : 3),
       pointHoverRadius: 6, pointBackgroundColor: color, pointBorderColor: '#fff', pointBorderWidth: 1.5,
     };
   });
@@ -67,7 +74,7 @@ export async function renderSeuraLineChart(containerId, seriesArr, yLabel, fixed
         },
       },
       plugins: {
-        tooltip: { callbacks: {
+        tooltip: { filter: item => item.parsed.y != null, callbacks: {
           title: items => items.length ? seasonLabel(Math.round(items[0].parsed.x)) : '',
           label: c => `${c.dataset.label ? c.dataset.label + ': ' : ''}${isPercent ? Math.round(c.parsed.y) + '%' : Math.round(c.parsed.y)}`,
         } },
