@@ -31,7 +31,7 @@ export const FILTERS = {
 };
 
 
-export const UI_STATE = { clubDropdownOpen: false, clubSearch: '', swimDropdownOpen: false, swimSearch: '', birthYearDropdownOpen: false, ageByDropdownOpen: false, seuraAgeDropdownOpen: false, tableSort: { col: 'date', dir: 'desc' }, rinnakkaisSort: { col: 'diff', dir: 'desc' }, kausiSort: { col: 'birth_year', dir: 'asc' }, kausiSearch: '', rinnakkaisView: 'analyysi', subView: { B: 'yleiskatsaus', C: 'kehitys' },
+export const UI_STATE = { railCollapsed: (() => { try { return localStorage.getItem('aqua_rail_collapsed') === '1'; } catch { return false; } })(), clubDropdownOpen: false, clubSearch: '', swimDropdownOpen: false, swimSearch: '', birthYearDropdownOpen: false, ageByDropdownOpen: false, seuraAgeDropdownOpen: false, tableSort: { col: 'date', dir: 'desc' }, rinnakkaisSort: { col: 'diff', dir: 'desc' }, kausiSort: { col: 'birth_year', dir: 'asc' }, kausiSearch: '', rinnakkaisView: 'analyysi', subView: { B: 'yleiskatsaus', C: 'kehitys' },
   // Kilpailut view (Tab E sub-view): expanded competitions, the Contest filter
   // selection + its dropdown, and the record window (2-year default vs all-time).
   kilpailutExpanded: [], kilpailutContests: [], kilpailutDropdownOpen: false, recordWindow: 'two' };
@@ -81,17 +81,38 @@ export const AGE_VIEW = {
 };
 
 
+// Tab A preferences remembered between visits (see saveSeuraPrefs).
+const SEURA_PREF_KEYS = { group: 'aqua_seura_group', advanced: 'aqua_seura_advanced' };
+function readPref(key, fallback) {
+  try { const v = localStorage.getItem(key); return v == null ? fallback : JSON.parse(v); }
+  catch { return fallback; }
+}
+export const SEURA_MAX_CLUBS = 5;   // = PALETTE length in charts/theme.js
+
 export const SEURA_STATE = {
-  selectedClubs: [],
+  // Saved rival group; a `clubs=` URL hash overrides it in readHash().
+  selectedClubs: (() => {
+    const g = readPref(SEURA_PREF_KEYS.group, []);
+    return Array.isArray(g) ? g.filter(c => typeof c === 'string').slice(0, SEURA_MAX_CLUBS) : [];
+  })(),
+  showAdvanced: readPref(SEURA_PREF_KEYS.advanced, false) === true,  // SUiL/Rudolph/Aqua Δ columns + charts
   gender: 'all',
   ageGroups: [],   // empty = all age groups; otherwise array of AGE_GROUPS keys
   sort: { col: 'swimmers', dir: 'desc' },
   chartView: 'table',
   loaded: false,
   clubSearch: '',
-  year: currentSeason(),
+  year: currentSeason() - 1,   // last completed season (set again on load)
   availableYears: [],
 };
+
+// Persist the selected clubs and the advanced toggle.
+export function saveSeuraPrefs() {
+  try {
+    localStorage.setItem(SEURA_PREF_KEYS.group, JSON.stringify(SEURA_STATE.selectedClubs));
+    localStorage.setItem(SEURA_PREF_KEYS.advanced, JSON.stringify(SEURA_STATE.showAdvanced));
+  } catch { /* storage unavailable (private mode): keep in-memory state only */ }
+}
 
 
 export const DATA = {

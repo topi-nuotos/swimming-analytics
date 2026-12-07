@@ -41,30 +41,33 @@ export function renderHeader() {
   })();
 
   return `
-    <header class="context-strip">
+    <header class="context-strip pagehead">
+      <div class="pagehead-bg" aria-hidden="true">
+        <svg class="pagehead-wave" viewBox="0 0 1200 72" preserveAspectRatio="none"><path d="M0 46 C 150 26, 300 66, 450 46 S 750 26, 900 46 S 1100 62, 1200 44 L1200 72 L0 72 Z" fill="currentColor"/></svg>
+      </div>
       <div class="strip-title">
-        <span class="strip-title-main">${stripT.main}</span>
-        <span class="strip-title-sub">${stripT.sub}</span>
+        <h1 class="strip-title-main">${stripT.main}</h1>
+        <p class="strip-title-sub">${stripT.sub}</p>
       </div>
       <div class="header-spacer"></div>
 
       ${showClubPicker ? `
       <!-- Club picker — all tabs except INFO -->
-      <div style="position:relative">
+      <div class="picker-wrap">
         <button class="club-select-btn${FILTERS.selectedClub !== 'all' ? ' active' : ''}" id="club-picker-btn"
           aria-expanded="${UI_STATE.clubDropdownOpen}"
           aria-haspopup="listbox">
-          ${FILTERS.selectedClub === 'all' ? t('noClubSelected') : FILTERS.selectedClub}<span aria-hidden="true"> ▾</span>
+          <span class="picker-text">${FILTERS.selectedClub === 'all' ? t('noClubSelected') : FILTERS.selectedClub}</span><svg class="picker-chev" aria-hidden="true" width="10" height="6" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         </button>
         ${UI_STATE.clubDropdownOpen ? `
-        <div id="club-dropdown" role="listbox" style="position:absolute;top:calc(100% + 4px);right:0;min-width:220px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm);z-index:200;max-height:280px;overflow-y:auto;box-shadow:0 4px 16px rgba(0,0,0,0.1)">
-          <div style="padding:6px;border-bottom:1px solid var(--line-soft);position:sticky;top:0;background:var(--surface)">
+        <div id="club-dropdown" role="listbox" class="dropdown-panel dropdown-panel--right" style="min-width:220px">
+          <div class="dropdown-search">
             <input id="club-search-input"
               aria-label="${t('searchClub')}"
               placeholder="${t('searchClub')}"
               value="${UI_STATE.clubSearch}"
               autocomplete="off"
-              style="width:100%;padding:4px 7px;border:1px solid var(--line);border-radius:var(--radius-sm);font-size:12px;outline:none;font-family:inherit;box-sizing:border-box">
+              class="dropdown-search-input">
           </div>
           <button class="compare-option${FILTERS.selectedClub === 'all' ? ' active' : ''}" data-club="all">${t('allClubs')}</button>
           ${(() => {
@@ -79,24 +82,24 @@ export function renderHeader() {
 
       ${showSwimSearch ? `
       <!-- Swimmer picker — Tab C only -->
-      <div style="position:relative">
+      <div class="picker-wrap">
         <button class="club-select-btn${FILTERS.swimmerId ? ' active' : ''}" id="swim-picker-btn"
           aria-expanded="${UI_STATE.swimDropdownOpen}"
           aria-haspopup="listbox">
-          ${swimmer ? swimmer.name : t('selectSwimmer')}<span aria-hidden="true"> ▾</span>
+          <span class="picker-text">${swimmer ? swimmer.name : t('selectSwimmer')}</span><svg class="picker-chev" aria-hidden="true" width="10" height="6" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         </button>
         ${UI_STATE.swimDropdownOpen ? `
-        <div id="swim-dropdown" role="listbox" style="position:absolute;top:calc(100% + 4px);right:0;min-width:260px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm);z-index:200;max-height:280px;overflow-y:auto;box-shadow:0 4px 16px rgba(0,0,0,0.1)">
-          <div style="padding:6px;border-bottom:1px solid var(--line-soft);position:sticky;top:0;background:var(--surface)">
+        <div id="swim-dropdown" role="listbox" class="dropdown-panel dropdown-panel--right" style="min-width:260px">
+          <div class="dropdown-search">
             <input id="header-swimmer-search"
               aria-label="${t('swimmer')}"
               placeholder="${t('searchPlaceholder')}"
               value="${UI_STATE.swimSearch}"
               autocomplete="off"
-              style="width:100%;padding:4px 7px;border:1px solid var(--line);border-radius:var(--radius-sm);font-size:12px;outline:none;font-family:inherit;box-sizing:border-box">
+              class="dropdown-search-input">
           </div>
           ${swimFiltered.map(s => `
-            <button class="compare-option" data-pick-swimmer="${s.id}">${s.name}<span style="color:var(--muted-2);font-size:10px;margin-left:6px">${s.birth_year} · ${s.club}</span></button>
+            <button class="compare-option" data-pick-swimmer="${s.id}">${s.name}<span class="compare-option-meta">${s.birth_year} · ${s.club}</span></button>
           `).join('')}
         </div>
         ` : ''}
@@ -131,25 +134,24 @@ export function renderSubTabs(views, activeKey, attr = 'data-subview') {
 // Left navigation rail. Lists the six top-level pages in their existing order.
 // Reuses the same `data-tab` click contract as the old top-tab strip.
 export function renderSidebar() {
-  const tabs = [
-    { id: 'A', key: 'tabA' },
-    { id: 'B', key: 'tabB' },
-    { id: 'E', key: 'tabE' },
-    { id: 'C', key: 'tabC' },
-    { id: 'F', key: 'tabF' },
-    { id: 'V', key: 'tabV' },
+  const groups = [
+    { key: 'navGroupClubs',    tabs: [['A', 'tabA'], ['B', 'tabB'], ['E', 'tabE']] },
+    { key: 'navGroupSwimmers', tabs: [['C', 'tabC'], ['F', 'tabF']] },
+    { key: 'navGroupTools',    tabs: [['V', 'tabV']] },
   ];
   const navItem = (id, key) => `
-    <button class="sidebar-item ${FILTERS.activeTab === id ? 'active' : ''}" data-tab="${id}" aria-current="${FILTERS.activeTab === id ? 'page' : 'false'}">
+    <button class="sidebar-item ${FILTERS.activeTab === id ? 'active' : ''}" data-tab="${id}" data-tip="${t(key)}" aria-current="${FILTERS.activeTab === id ? 'page' : 'false'}">
       <span class="sidebar-icon">${TAB_ICONS[id] ?? ''}</span>
       <span class="sidebar-label">${t(key)}</span>
     </button>`;
+  const collapsed = UI_STATE.railCollapsed;
+  const toggleLabel = t(collapsed ? 'navExpand' : 'navCollapse');
   return `
     <div class="sidebar-head">
       <div class="logo-badge" aria-hidden="true">
         <svg width="20" height="14" viewBox="0 0 20 14" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M1 5c1.3-2.7 2.7-2.7 4 0s2.7 2.7 4 0 2.7-2.7 4 0 2.7 2.7 4 0" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M1 10c1.3-2.7 2.7-2.7 4 0s2.7 2.7 4 0 2.7-2.7 4 0 2.7 2.7 4 0" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
+          <path d="M1 5c1.3-2.7 2.7-2.7 4 0s2.7 2.7 4 0 2.7-2.7 4 0 2.7 2.7 4 0" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M1 10c1.3-2.7 2.7-2.7 4 0s2.7 2.7 4 0 2.7-2.7 4 0 2.7 2.7 4 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
         </svg>
       </div>
       <div class="logo-text">
@@ -158,11 +160,20 @@ export function renderSidebar() {
       </div>
     </div>
     <nav class="sidebar-nav" aria-label="Päänavigaatio">
-      ${tabs.map(tab => navItem(tab.id, tab.key)).join('')}
+      ${groups.map(g => `
+        <div class="sidebar-group" role="group" aria-label="${t(g.key)}">
+          <div class="sidebar-group-label" aria-hidden="true">${t(g.key)}</div>
+          ${g.tabs.map(([id, key]) => navItem(id, key)).join('')}
+        </div>`).join('')}
     </nav>
     <div class="sidebar-spacer"></div>
     <nav class="sidebar-nav sidebar-nav-foot" aria-label="Lisätiedot">
       ${navItem('INFO', 'tabInfo')}
+      <button class="sidebar-item sidebar-collapse" id="rail-toggle" data-tip="${toggleLabel}" aria-expanded="${!collapsed}" aria-controls="app-sidebar" aria-label="${toggleLabel}">
+        <span class="sidebar-icon"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="14" height="12" rx="2"/><line x1="7" y1="3" x2="7" y2="15"/><path d="M12.5 7l-2 2 2 2"/></svg></span>
+        <span class="sidebar-label">${toggleLabel}</span>
+        <kbd class="sidebar-kbd" aria-hidden="true">[</kbd>
+      </button>
     </nav>
   `;
 }
@@ -255,8 +266,8 @@ export function renderFilterBar() {
         <div class="filter-group">
           <span class="filter-label">${t('filterBirthYear')}</span>
           <span style="position:relative;display:inline-flex">
-          <button class="club-select-btn${FILTERS.birthYears.length > 0 ? ' active' : ''}" id="by-picker-btn" aria-expanded="${UI_STATE.birthYearDropdownOpen}" aria-haspopup="listbox" style="min-width:200px">${byLabel}<span aria-hidden="true"> ▾</span></button>
-          <div id="by-dropdown" role="listbox" aria-label="${t('filterBirthYear')}" aria-multiselectable="true" style="display:${UI_STATE.birthYearDropdownOpen ? 'block' : 'none'};position:absolute;top:calc(100% + 4px);left:0;min-width:160px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm);z-index:200;max-height:280px;overflow-y:auto;box-shadow:0 4px 16px rgba(0,0,0,0.1)">
+          <button class="club-select-btn${FILTERS.birthYears.length > 0 ? ' active' : ''}" id="by-picker-btn" aria-expanded="${UI_STATE.birthYearDropdownOpen}" aria-haspopup="listbox" style="min-width:200px">${byLabel}<svg class="picker-chev" aria-hidden="true" width="10" height="6" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+          <div id="by-dropdown" role="listbox" aria-label="${t('filterBirthYear')}" aria-multiselectable="true" style="display:${UI_STATE.birthYearDropdownOpen ? 'block' : 'none'};min-width:160px;max-height:280px" class="dropdown-panel">
             ${FILTERS.birthYears.length > 0 ? `<button class="compare-option" data-by-clear="1" style="display:block;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--line-soft);color:var(--muted);font-size:11px;padding:5px 10px;cursor:pointer">${FILTERS.lang === 'fi' ? 'Tyhjennä valinta' : 'Clear selection'}</button>` : ''}
             ${DATA.birthYears.map(y => {
               const sel = FILTERS.birthYears.includes(y);
@@ -319,8 +330,8 @@ function renderKilpailutContestFilter() {
     <div class="filter-group">
       <span class="filter-label">${t('kilpailutFilter')}</span>
       <span style="position:relative;display:inline-flex">
-      <button class="club-select-btn${sel.length > 0 ? ' active' : ''}" id="kilpailut-picker-btn" aria-expanded="${UI_STATE.kilpailutDropdownOpen}" aria-haspopup="listbox" style="min-width:200px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escKil(label)}<span aria-hidden="true"> ▾</span></button>
-      <div id="kilpailut-dropdown" role="listbox" aria-label="${t('kilpailutFilter')}" aria-multiselectable="true" style="display:${UI_STATE.kilpailutDropdownOpen ? 'block' : 'none'};position:absolute;top:calc(100% + 4px);left:0;min-width:240px;max-width:320px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm);z-index:200;max-height:300px;overflow-y:auto;box-shadow:0 4px 16px rgba(0,0,0,0.1)">
+      <button class="club-select-btn${sel.length > 0 ? ' active' : ''}" id="kilpailut-picker-btn" aria-expanded="${UI_STATE.kilpailutDropdownOpen}" aria-haspopup="listbox" style="min-width:200px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escKil(label)}<svg class="picker-chev" aria-hidden="true" width="10" height="6" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <div id="kilpailut-dropdown" role="listbox" aria-label="${t('kilpailutFilter')}" aria-multiselectable="true" style="display:${UI_STATE.kilpailutDropdownOpen ? 'block' : 'none'};min-width:240px;max-width:320px;max-height:300px" class="dropdown-panel">
         ${contests.length === 0 ? `<div style="padding:8px 10px;color:var(--muted-2);font-size:12px">${t('noResults')}</div>` : ''}
         ${sel.length > 0 ? `<button class="compare-option" data-contest-clear="1" style="display:block;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--line-soft);color:var(--muted);font-size:11px;padding:5px 10px;cursor:pointer">${t('kilpailutAll')}</button>` : ''}
         ${contests.map(c => {
@@ -349,7 +360,7 @@ export function renderCompareDropdown() {
     ${filtered.map(s => `
       <div class="compare-option" data-add-compare="${s.id}" data-compare-name="${s.name}">
         ${s.name}
-        <span style="color:var(--muted-2);font-size:10px;margin-left:4px">${s.birth_year} · ${s.club}</span>
+        <span class="compare-option-meta">${s.birth_year} · ${s.club}</span>
       </div>
     `).join('')}
   </div>`;
@@ -365,7 +376,7 @@ export function renderCompareSection() {
     const name = info?.name || String(cid);
     return `
       <span class="compare-chip">
-        <span class="compare-chip-dot" style="background:${PALETTE[i % PALETTE.length]}"></span>
+        <span class="compare-chip-dot" style="background:${PALETTE[(i + 1) % PALETTE.length]}"></span>
         ${name}
         <button class="compare-chip-remove" data-remove-compare="${cid}" title="Remove">×</button>
       </span>`;
