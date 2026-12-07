@@ -6,7 +6,7 @@ import { renderHeader, renderSidebar, renderSubTabs, renderFilterBar, renderSwim
 import { renderDevIndexChart } from './charts/devIndex.js';
 import { query, initDB, checkRealDataAvailable, isRealDataAvailable, isDevIndexAvailable } from './dbwasm/duck.js';
 import { ptsCol, ptsColInfo, genderFilter, courseFilter, scmToLcmOffset, scmOffsetSql, ageGroupFilter, valueAddBasis, vaBasisCol, vaGenderClause, ageGroupCaseSql, valueAddSql, dupSiblingFilter, ageViewGenderClause, ageViewCourseClause, ageViewEventClause, ageViewPtsCol, jakaumaStep, queryCountryRef, queryCompareTrajectory, queryAllEventsForClub, queryClubCompetitionResults, queryClubSwimmers, queryCountryDistribution, queryClubYearlySwimmers, queryClubYearlyImprovers, queryClubYearlyPoints, queryClubYearlyRetention, queryAnalyysiYearlySwimmers, queryAnalyysiRetention, queryAnalyysiImprovers, queryAnalyysiPoints, queryAnalyysiAgeStructure, queryClubYearlyGenderSplit, queryClubCohortDistribution, queryClubDevelopmentIndex, querySwimmerEventDevIndex, queryClubEventDevIndex, queryClubValueAddByAgeGroup, queryClubValueAddByStroke, queryClubValueAddByDistance, queryAvailableBirthYears, queryKehityskaarData, queryJakaumaData, queryUimarimaara, querySwimmerPercentileTrajectory, querySwimmerDevelopmentIndex } from './dbwasm/queries.js';
-import { FILTERS, UI_STATE, SEURA_STATE, DATA, AGE_VIEW, RUNTIME, getSelectedSwimmer, currentSeason } from './state.js';
+import { FILTERS, UI_STATE, SEURA_STATE, DATA, AGE_VIEW, RUNTIME, getSelectedSwimmer, currentSeason, SEURA_MAX_CLUBS, saveSeuraPrefs } from './state.js';
 import { renderInfoPage, populateRudolphYears, loadRudolphRefTable } from './views/infoPage.js';
 import { renderViestikone, loadViestikoneData, handleViestikoneClick, handleViestikoneChange, handleViestikoneInput } from './views/viestikone.js';
 
@@ -829,7 +829,8 @@ function syncSeuraSelectionFromFilter() {
   const club = FILTERS.selectedClub;
   if (!DATA.clubYearly.some(r => r.club === club)) return;
   if (!SEURA_STATE.selectedClubs.includes(club)) {
-    SEURA_STATE.selectedClubs = [club, ...SEURA_STATE.selectedClubs].slice(0, 4);
+    SEURA_STATE.selectedClubs = [club, ...SEURA_STATE.selectedClubs].slice(0, SEURA_MAX_CLUBS);
+    saveSeuraPrefs();
   }
 }
 
@@ -903,16 +904,17 @@ async function loadSeuravertailuData() {
     DATA.clubDevIndex  = devIndex;
     DATA.clubCohort    = {};
     SEURA_STATE.availableYears = [...new Set(yearly.map(r => r.yr))].filter(y => y >= 2010).sort((a, b) => b - a);
-    const curSeason = currentSeason();
-    SEURA_STATE.year = SEURA_STATE.availableYears.includes(curSeason)
-      ? curSeason
-      : (SEURA_STATE.availableYears[0] ?? curSeason);
+    // Default to the last COMPLETED season: the one in progress has partial
+    // numbers, and comparing it with a full previous season looks like a drop.
+    // A season the user already picked is kept across filter reloads.
+    const lastDone = currentSeason() - 1;
+    const avail = SEURA_STATE.availableYears;
+    SEURA_STATE.year = avail.includes(SEURA_STATE.year) ? SEURA_STATE.year
+      : avail.includes(lastDone) ? lastDone
+      : (avail[0] ?? lastDone);
     const yearSelectEl = document.getElementById('seura-year-select');
-    if (yearSelectEl) {
-      yearSelectEl.innerHTML = SEURA_STATE.availableYears.map(y =>
-        `<option value="${y}"${SEURA_STATE.year === y ? ' selected' : ''}>${seasonLabel(y)}</option>`
-      ).join('');
-    }
+    if (yearSelectEl) yearSelectEl.innerHTML = seuraYearOptions();
+    updateSeuraSeasonNote();
     SEURA_STATE.loaded = true;
     syncSeuraSelectionFromFilter();
   } catch (err) {
@@ -1488,6 +1490,28 @@ function renderRinnakkaisVertailu() {
 
 // ── Seuravertailu render helpers ───────────────────────────────────────────
 
+// ── Seuravertailu helpers ─────────────────────────────────────────────────
+
+const escAttr = v => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+// ⓘ marker with a tooltip explaining a metric (title + aria-label, focusable).
+function helpMark(key) {
+  const txt = escAttr(t(key));
+  return `<span class="help-mark" tabindex="0" role="img" title="${txt}" aria-label="${txt}">ⓘ</span>`;
+}
+
+function seuraYearOptions() {
+  const cur = currentSeason();
+  return SEURA_STATE.availableYears.map(y =>
+    `<option value="${y}"${SEURA_STATE.year === y ? ' selected' : ''}>${seasonLabel(y)}${y === cur ? ` (${t('seuraInProgress')})` : ''}</option>`
+  ).join('');
+}
+
+function updateSeuraSeasonNote() {
+  const el = document.getElementById('seura-season-note');
+  if (el) el.style.display = SEURA_STATE.year === currentSeason() ? 'block' : 'none';
+}
+
 function seuraLatestByClub(arr) {
   const map = new Map();
   for (const row of arr) {
@@ -1509,6 +1533,7 @@ function renderClubListTable() {
   const ptsByClub  = new Map(DATA.clubPoints.filter(r => r.yr === yr).map(r => [r.club, r]));
   const retByClub  = new Map(DATA.clubRetention.filter(r => r.yr === yr).map(r => [r.club, r.retention_pct]));
   const q = SEURA_STATE.clubSearch.trim().toLowerCase();
+  const adv = SEURA_STATE.showAdvanced;
   const clubs = [...new Set(DATA.clubYearly.map(r => r.club))]
     .filter(c => !q || c.toLowerCase().includes(q));
   let rows = clubs.map(club => {
@@ -1525,6 +1550,7 @@ function renderClubListTable() {
       devIndex:    DATA.clubDevIndex?.[club]?.[yr]?.index ?? null,
     };
   }).filter(r => r.swimmers > 0);
+
   const { col, dir } = SEURA_STATE.sort;
   const pinnedClub = FILTERS.selectedClub !== 'all' ? FILTERS.selectedClub : null;
   rows.sort((a, b) => {
@@ -1563,13 +1589,14 @@ function renderClubListTable() {
       ${!isPerf ? `<td class="seura-club-num">${r.muutos != null ? (r.muutos > 0 ? '+' : '') + r.muutos.toLocaleString() : '–'}</td>` : ''}
       <td class="seura-club-num">${r.retention != null ? r.retention.toFixed(1) + ' %' : '–'}</td>
       <td class="seura-club-num">${r.pct != null ? r.pct.toFixed(1) + ' %' : '–'}</td>
-      <td class="seura-club-num">${fmt(r.avg_suil)}</td>
-      <td class="seura-club-num">${fmt(r.avg_rudolph)}</td>
+      ${adv ? `<td class="seura-club-num">${fmt(r.avg_suil)}</td>
+      <td class="seura-club-num">${fmt(r.avg_rudolph)}</td>` : ''}
       <td class="seura-club-num">${r.devIndex != null ? (r.devIndex > 0 ? '+' : '') + r.devIndex.toFixed(1) : '–'}</td>
     </tr>`;
   }).join('');
+  const nCols = 2 + (isPerf ? 0 : 1) + 2 + (adv ? 2 : 0) + 1;
   const noMatch = !bodyRows && q
-    ? `<tr><td colspan="8" style="padding:16px;text-align:center;color:var(--muted);font-size:13px">–</td></tr>`
+    ? `<tr><td colspan="${nCols}" style="padding:16px;text-align:center;color:var(--muted);font-size:13px">–</td></tr>`
     : '';
 
   return `
@@ -1581,13 +1608,13 @@ function renderClubListTable() {
     <table class="seura-table">
       <thead><tr>
         <th class="seura-th" data-seura-sort="club">${t('seuraClub')}${icon('club')}</th>
-        <th class="seura-th seura-th--num" data-seura-sort="swimmers">${t('seuraSwimmers')}${icon('swimmers')}</th>
-        ${!isPerf ? `<th class="seura-th seura-th--num" data-seura-sort="muutos">Muutos${icon('muutos')}</th>` : ''}
-        <th class="seura-th seura-th--num" data-seura-sort="retention">${t('seuraRetention')}${icon('retention')}</th>
-        <th class="seura-th seura-th--num" data-seura-sort="pct">${t('improvedPct')}${icon('pct')}</th>
-        <th class="seura-th seura-th--num" data-seura-sort="avg_suil">SUiL Δ${icon('avg_suil')}</th>
-        <th class="seura-th seura-th--num" data-seura-sort="avg_rudolph">Rudolph Δ${icon('avg_rudolph')}</th>
-        <th class="seura-th seura-th--num" data-seura-sort="devIndex"><span class="seura-th-wraplabel">${t('vaColLabel')}</span>${icon('devIndex')}</th>
+        <th class="seura-th seura-th--num" data-seura-sort="swimmers">${t('seuraSwimmers')}${helpMark('helpSwimmers')}${icon('swimmers')}</th>
+        ${!isPerf ? `<th class="seura-th seura-th--num" data-seura-sort="muutos">${t('seuraChange')}${helpMark('helpChange')}${icon('muutos')}</th>` : ''}
+        <th class="seura-th seura-th--num" data-seura-sort="retention">${t('seuraRetention')}${helpMark('helpRetention')}${icon('retention')}</th>
+        <th class="seura-th seura-th--num" data-seura-sort="pct">${t('improvedPct')}${helpMark('helpImproved')}${icon('pct')}</th>
+        ${adv ? `<th class="seura-th seura-th--num" data-seura-sort="avg_suil">SUiL Δ${helpMark('helpSuil')}${icon('avg_suil')}</th>
+        <th class="seura-th seura-th--num" data-seura-sort="avg_rudolph">Rudolph Δ${helpMark('helpRudolph')}${icon('avg_rudolph')}</th>` : ''}
+        <th class="seura-th seura-th--num" data-seura-sort="devIndex"><span class="seura-th-wraplabel">${t('vaColLabel')}</span>${helpMark('helpDevIndex')}${icon('devIndex')}</th>
       </tr></thead>
       <tbody>${bodyRows || noMatch}</tbody>
     </table>`;
@@ -1725,6 +1752,7 @@ function renderSeuraCharts() {
       points: DATA.clubImprovers.filter(r => r.club === club && r.pct != null).map(r => ({ yr: r.yr, y: r.pct })),
     }));
     renderSeuraLineChart('seura-improvers-chart', impSeries, '%', null, SEURA_STATE.year);
+    if (!SEURA_STATE.showAdvanced) return syncSeuraCardHeight();
 
     const aquaSeries = selected.map(club => ({
       club,
@@ -1745,7 +1773,11 @@ function renderSeuraCharts() {
     renderSeuraLineChart('seura-suil-chart', suilSeries, '', null, SEURA_STATE.year);
   }
 
-  // Sync table card height to chart area so both columns end at the same point
+  syncSeuraCardHeight();
+}
+
+// Sync table card height to chart area so both columns end at the same point
+function syncSeuraCardHeight() {
   requestAnimationFrame(() => {
     const chartArea = document.querySelector('.seura-chart-area');
     const card = document.querySelector('.seura-club-list-card');
@@ -1778,7 +1810,7 @@ function renderSeuravertailu() {
   const emptyStateHtml = `
     <div class="seura-empty-state">
       <div class="seura-empty-icon">⚖</div>
-      <div class="seura-empty-title">${FILTERS.lang === 'fi' ? 'Valitse 1–4 seuraa Taulukko-välilehdeltä' : 'Select 1–4 clubs on the Table tab'}</div>
+      <div class="seura-empty-title">${t('seuraEmptyTitle')}</div>
       <div class="seura-empty-desc">${FILTERS.lang === 'fi' ? 'Näet seuran rakenteen ja kehityksen vuosittain' : 'See the club\'s structure and yearly development'}</div>
     </div>`;
 
@@ -1802,11 +1834,13 @@ function renderSeuravertailu() {
       <div class="filter-group">
         <span class="filter-label">${t('filterYear')}</span>
         <select id="seura-year-select" class="year-select">
-          ${SEURA_STATE.availableYears.map(y =>
-            `<option value="${y}"${SEURA_STATE.year === y ? ' selected' : ''}>${seasonLabel(y)}</option>`
-          ).join('')}
+          ${seuraYearOptions()}
         </select>
       </div>
+      <label class="seura-adv-toggle">
+        <input type="checkbox" id="seura-advanced"${SEURA_STATE.showAdvanced ? ' checked' : ''}>
+        ${t('seuraAdvanced')}
+      </label>
       <div class="filter-group">
         <span class="filter-label">${t('filterAgeGroup')}</span>
         <span style="position:relative;display:inline-flex">
@@ -1824,6 +1858,7 @@ function renderSeuravertailu() {
       </div>
       <div class="seura-legend">${legend}</div>
     </div>
+    <div id="seura-season-note" class="seura-season-note" role="note" style="display:${SEURA_STATE.year === currentSeason() ? 'block' : 'none'}">${t('seuraInProgressNote')}</div>
     <div id="seura-loading" role="status" aria-live="polite" aria-atomic="true" style="display:none;color:var(--muted);padding:6px 0;font-size:13px">${t('loading')}</div>
     ${SEURA_STATE.chartView === 'table' ? `
       <div class="card seura-club-list-card seura-fill">
@@ -1838,20 +1873,20 @@ function renderSeuravertailu() {
         <!-- View 1: Club structure -->
         <div class="seura-charts-grid" id="seura-view-health" style="display:${sel.length >= 1 && SEURA_STATE.chartView === 'health' ? 'grid' : 'none'}">
           <div class="seura-chart-block">
-            <div class="seura-chart-title">${t('seuraYearlySwimmers')}</div>
+            <div class="seura-chart-title">${t('seuraYearlySwimmers')}${helpMark('helpSwimmers')}</div>
             <div id="seura-swimmers-chart" class="seura-chart-canvas" data-chart-height="200"></div>
           </div>
           <div class="seura-chart-block">
-            <div class="seura-chart-title">${t('seuraYearlyRetention')}</div>
+            <div class="seura-chart-title">${t('seuraYearlyRetention')}${helpMark('helpRetention')}</div>
             <div id="seura-retention-chart" class="seura-chart-canvas" data-chart-height="200"></div>
           </div>
           <div class="seura-chart-block">
-            <div class="seura-chart-title">${t('seuraCohortTitle')}</div>
+            <div class="seura-chart-title">${t('seuraCohortTitle')}${helpMark('helpAgeStructure')}</div>
             <div id="seura-cohort-spinner" style="display:none;color:var(--muted);font-size:13px;padding:8px 0">${t('loading')}</div>
             <div id="seura-cohort-chart" style="min-height:160px"></div>
           </div>
           <div class="seura-chart-block">
-            <div class="seura-chart-title">${t('seuraYearlyGender')}</div>
+            <div class="seura-chart-title">${t('seuraYearlyGender')}${helpMark('helpGender')}</div>
             <div id="seura-gender-chart" class="seura-chart-canvas" data-chart-height="200"></div>
           </div>
         </div>
@@ -1859,25 +1894,25 @@ function renderSeuravertailu() {
         <!-- View 2: Development -->
         <div class="seura-charts-grid" id="seura-view-performance" style="display:${sel.length >= 1 && SEURA_STATE.chartView === 'performance' ? 'grid' : 'none'}">
           <div class="seura-chart-block">
-            <div class="seura-chart-title">${t('vaIndexTitle')}</div>
+            <div class="seura-chart-title">${t('vaIndexTitle')}${helpMark('helpDevIndex')}</div>
             <div id="seura-devindex-chart" class="seura-chart-canvas" data-chart-height="200"></div>
           </div>
           <div class="seura-chart-block">
-            <div class="seura-chart-title">${t('seuraYearlyImprovers')}</div>
+            <div class="seura-chart-title">${t('seuraYearlyImprovers')}${helpMark('helpImproved')}</div>
             <div id="seura-improvers-chart" class="seura-chart-canvas" data-chart-height="200"></div>
           </div>
-          <div class="seura-chart-block">
-            <div class="seura-chart-title">${t('seuraYearlyAqua')}</div>
+          ${SEURA_STATE.showAdvanced ? `<div class="seura-chart-block">
+            <div class="seura-chart-title">${t('seuraYearlyAqua')}${helpMark('helpAqua')}</div>
             <div id="seura-aqua-chart" class="seura-chart-canvas" data-chart-height="200"></div>
           </div>
           <div class="seura-chart-block">
-            <div class="seura-chart-title">${t('seuraYearlyRudolph')}</div>
+            <div class="seura-chart-title">${t('seuraYearlyRudolph')}${helpMark('helpRudolph')}</div>
             <div id="seura-rudolph-chart" class="seura-chart-canvas" data-chart-height="200"></div>
           </div>
           <div class="seura-chart-block seura-chart-span2">
-            <div class="seura-chart-title">${t('seuraYearlySuil')}</div>
+            <div class="seura-chart-title">${t('seuraYearlySuil')}${helpMark('helpSuil')}</div>
             <div id="seura-suil-chart" class="seura-chart-canvas" data-chart-height="200"></div>
-          </div>
+          </div>` : ''}
         </div>
 
       </div>
@@ -2722,6 +2757,7 @@ function attachEvents() {
       if (i >= 0) SEURA_STATE.ageGroups.splice(i, 1); else SEURA_STATE.ageGroups.push(key);
       SEURA_STATE.loaded = false; UI_STATE.seuraAgeDropdownOpen = true; renderMain(); return;
     }
+    if (closest('.help-mark')) return;   // ⓘ shows a tooltip; don't sort
     if ((el = closest('[data-seura-sort]'))) {
       const col = el.dataset.seuraSort;
       if (SEURA_STATE.sort.col === col) SEURA_STATE.sort.dir = SEURA_STATE.sort.dir === 'asc' ? 'desc' : 'asc';
@@ -2731,13 +2767,13 @@ function attachEvents() {
     if ((el = closest('[data-seura-club]'))) {
       const club = el.dataset.seuraClub; const i = SEURA_STATE.selectedClubs.indexOf(club);
       if (i >= 0) { SEURA_STATE.selectedClubs.splice(i, 1); maybeClearGlobalClub(club); }
-      else if (SEURA_STATE.selectedClubs.length < 4) SEURA_STATE.selectedClubs.push(club);
-      renderSeuraClubList(); renderSeuraCharts(); return;
+      else if (SEURA_STATE.selectedClubs.length < SEURA_MAX_CLUBS) SEURA_STATE.selectedClubs.push(club);
+      saveSeuraPrefs(); renderSeuraClubList(); renderSeuraCharts(); return;
     }
     if ((el = closest('[data-deselect-club]'))) {
       const club = el.dataset.deselectClub; const i = SEURA_STATE.selectedClubs.indexOf(club);
       if (i >= 0) SEURA_STATE.selectedClubs.splice(i, 1); maybeClearGlobalClub(club);
-      renderSeuraClubList(); renderSeuraCharts(); return;
+      saveSeuraPrefs(); renderSeuraClubList(); renderSeuraCharts(); return;
     }
     if ((el = closest('[data-rinview]'))) {
       UI_STATE.rinnakkaisView = el.dataset.rinview;
@@ -2861,7 +2897,8 @@ function attachEvents() {
   document.addEventListener('change', e => {
     if (FILTERS.activeTab === 'V' && handleViestikoneChange(e)) return;
     const id = e.target.id;
-    if (id === 'seura-year-select')      { SEURA_STATE.year = Number(e.target.value); renderSeuraClubList(); renderSeuraCharts(); }
+    if (id === 'seura-year-select')      { SEURA_STATE.year = Number(e.target.value); updateSeuraSeasonNote(); renderSeuraClubList(); renderSeuraCharts(); }
+    if (id === 'seura-advanced')         { SEURA_STATE.showAdvanced = e.target.checked; saveSeuraPrefs(); renderMain(); }
     else if (id === 'filter-year-select') { FILTERS.year = Number(e.target.value); if (RUNTIME.dbReady && isBE()) loadRinnakkaisData(); }
     else if (id === 'age-dist-age-select') { AGE_VIEW.distAge = Number(e.target.value); loadIkaryhmaData(); }
   });

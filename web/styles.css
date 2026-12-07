@@ -1157,7 +1157,7 @@ h1, h2, h3 { text-wrap: balance; }
 .seura-th:hover { color: var(--accent-ink); }
 .seura-th:first-child { padding-left: 16px; }
 .seura-th--num { text-align: right; }
-.seura-th-wraplabel { display: inline-block; max-width: 82px; white-space: normal; line-height: 1.2; vertical-align: middle; }
+.seura-th-wraplabel { display: inline-block; max-width: 96px; white-space: normal; line-height: 1.2; vertical-align: middle; }
 .seura-club-row { cursor: pointer; }
 .seura-club-row td { border-bottom: 1px solid var(--line-soft); transition: background var(--dur-fast) var(--ease-out); }
 .seura-club-list-card tbody tr:nth-child(even):not(.seura-club-row--selected) td { background: var(--surface-2); }
@@ -1937,3 +1937,10 @@ details[open] .info-ref-summary::before { transform: rotate(90deg); }
 .viesti-cannot-hints { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .viesti-cannot-hint { font-size: var(--fs-xs); color: var(--muted); }
 .viesti-excluded { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 14px; }
+
+/* ── Seuravertailu: explanations, season note, advanced toggle ── */
+.help-mark { display: inline-block; margin-left: 4px; font-size: 11px; line-height: 1; color: var(--muted); cursor: help; text-transform: none; letter-spacing: 0; vertical-align: middle; }
+.help-mark:hover, .help-mark:focus-visible { color: var(--accent); outline: none; }
+.seura-season-note { margin: -6px 0 12px; padding: 8px 12px; font-size: 13px; color: var(--ink); background: var(--surface-2); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); }
+.seura-adv-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.seura-adv-toggle input { accent-color: var(--accent); }
