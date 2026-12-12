@@ -66,22 +66,33 @@ function rosterUniverse() {
   return buildSwimmers(DATA.relayRows, { basis: 'all', targetCourse: V.course, offset: OFFSET });
 }
 
-function rosterHas(id) { return V.roster == null || V.roster.has(id); }
+// Untouched roster (null) = every swimmer, except that swimmers marked inactive
+// on Tempus Open start unticked (they only show up under Kaikki / All).
+function defaultIn(id) { const info = activeInfo(); return info.mode !== 'tempus' || info.set.has(id); }
+function rosterHas(id) { return V.roster == null ? defaultIn(id) : V.roster.has(id); }
 
 // A swimmer matches the active series (Miehet → M, Naiset → W, Sekaviesti → both).
 function matchesSeries(s) { return V.series === 'X' || s.gender === V.series; }
 
-// "Active" = raced this season (has any current-season candidate time). Memoised
-// per loaded club; independent of the season/all-time display basis.
-let _activeCache = { club: null, set: null };
-function activeSet() {
+// "Active" = the swimmer's Tempus Open status (`is_active`, synced by the
+// backend). When the club has no status data at all (data from before the sync
+// existed), fall back to "raced this season" (has any current-season time).
+// Memoised per loaded club; independent of the season/all-time display basis.
+let _activeCache = { club: null, set: null, mode: 'season', syncedAt: null };
+function activeInfo() {
   if (_activeCache.club !== V.loadedClub) {
+    const hasStatus = DATA.relayRows.some(r => r.is_active != null);
     const s = new Set();
-    for (const r of DATA.relayRows) if (r.season_seconds != null) s.add(r.id);
-    _activeCache = { club: V.loadedClub, set: s };
+    let syncedAt = null;
+    for (const r of DATA.relayRows) {
+      if (hasStatus ? r.is_active === true : r.season_seconds != null) s.add(r.id);
+      if (r.status_synced_at && (!syncedAt || r.status_synced_at > syncedAt)) syncedAt = r.status_synced_at;
+    }
+    _activeCache = { club: V.loadedClub, set: s, mode: hasStatus ? 'tempus' : 'season', syncedAt };
   }
-  return _activeCache.set;
+  return _activeCache;
 }
+function activeSet() { return activeInfo().set; }
 function passesActive(s) { return !V.activeOnly || activeSet().has(s.id); }
 
 // Swimmers shown on Osallistujat: everyone in the active series (roster state
@@ -146,7 +157,7 @@ function renderViestiControls() {
           ${seg('data-viesti-series', V.series, [{ v: 'M', label: t('viestiSeriesMen') }, { v: 'W', label: t('viestiSeriesWomen') }, { v: 'X', label: t('viestiSeriesMixed') }])}
         </div>
         <div class="filter-group">
-          <span class="filter-label">${t('viestiSwimmers')}</span>
+          <span class="filter-label">${t('viestiSwimmers')}${activeHelpMark()}</span>
           ${seg('data-viesti-active-set', V.activeOnly ? 'active' : 'all', [{ v: 'all', label: t('all') }, { v: 'active', label: t('viestiActive') }])}
         </div>
         <div class="filter-group">
@@ -189,11 +200,31 @@ function groupState(members) {
   return sel === 0 ? 'none' : sel === members.length ? 'all' : 'some';
 }
 
+// "ei aktiivinen" tag, only when inactive swimmers are visible (Kaikki) and
+// the status comes from Tempus Open (the season fallback is too rough to label).
+function inactiveTag(s) {
+  if (V.activeOnly) return '';
+  const info = activeInfo();
+  if (info.mode !== 'tempus' || info.set.has(s.id)) return '';
+  return `<span class="viesti-inactive-tag">${t('viestiInactiveTag')}</span>`;
+}
+
+// ⓘ on the Uimarit filter: where "active" comes from, and how fresh it is.
+function activeHelpMark() {
+  const info = activeInfo();
+  const txt = info.mode === 'tempus'
+    ? t('viestiActiveHelpTempus').replace('{date}', info.syncedAt ? formatDate(info.syncedAt) : '–')
+    : t('viestiActiveHelpSeason');
+  const a = esc(txt);
+  return `<span class="help-mark" tabindex="0" role="img" title="${a}" aria-label="${a}">ⓘ</span>`;
+}
+
 function partRowHtml(s) {
   const on = rosterHas(s.id);
   return `<button class="viesti-part-row${on ? ' on' : ''}" data-viesti-participant="${s.id}" role="checkbox" aria-checked="${on}">
       <span class="viesti-check" aria-hidden="true">${on ? CHECK_SVG : ''}</span>
       <span class="viesti-part-name">${esc(s.name)}</span>
+      ${inactiveTag(s)}
       <span class="viesti-part-meta">${s.born}</span>
     </button>`;
 }
@@ -422,7 +453,7 @@ function refocusSearch() {
 // Ensure V.roster is a concrete Set before removing a member. Uses the
 // basis-independent universe so "all" means all swimmers, not just this basis'.
 function materialiseRoster() {
-  if (V.roster == null) V.roster = new Set(rosterUniverse().map(s => s.id));
+  if (V.roster == null) V.roster = new Set(rosterUniverse().filter(s => defaultIn(s.id)).map(s => s.id));
 }
 
 // Members of one group as currently displayed: series + age group (+ gender) +

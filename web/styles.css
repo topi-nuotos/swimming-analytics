@@ -1892,6 +1892,8 @@ details[open] .info-ref-summary::before { transform: rotate(90deg); }
 .viesti-part-row.on .viesti-check, .viesti-check.checkbox-on, .viesti-check.checkbox-partial { background: var(--accent); border-color: var(--accent); }
 .viesti-part-name { flex: 1; font-size: var(--fs-sm); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .viesti-part-meta { font-size: var(--fs-label); color: var(--muted-2); white-space: nowrap; }
+.viesti-inactive-tag { font-size: var(--fs-label); color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; white-space: nowrap; }
+.viesti-part-row:has(.viesti-inactive-tag) .viesti-part-name { color: var(--muted); }
 
 /* Team sections + variant cards */
 .viesti-team { margin-bottom: 20px; }
