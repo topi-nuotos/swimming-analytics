@@ -50,13 +50,18 @@ export async function query(sql) {
   try {
     const arrowResult = await conn.query(sql);
     const fields = arrowResult.schema.fields;
+    // Arrow hands DECIMAL values back unscaled (DECIMAL(4,1) 6.5 arrives as 65).
+    // DuckDB types literals like `bin + 0.5` as DECIMAL, so apply the scale here;
+    // Neon returns plain floats for the same SQL. typeId 7 = Arrow Type.Decimal.
+    const decScale = fields.map(f => (f.type?.typeId === 7 && f.type.scale > 0) ? 10 ** f.type.scale : 0);
     const rows = [];
     for (const batch of arrowResult.batches) {
       for (let i = 0; i < batch.numRows; i++) {
         const row = {};
         fields.forEach((field, j) => {
           let val = batch.getChildAt(j).get(i);
-          if (typeof val === 'bigint') val = Number(val);
+          if (val != null && decScale[j]) val = Number(val) / decScale[j];
+          else if (typeof val === 'bigint') val = Number(val);
           row[field.name] = val;
         });
         rows.push(row);
