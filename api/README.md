@@ -12,6 +12,9 @@ same origin — no CORS and no URL to configure.
 
 - Connects with the **`web_ro`** Postgres role — `SELECT` only, transactions
   forced read-only, `statement_timeout = 30 s`. Even a write attempt is rejected.
+- The handler answers on its own after 18 s with a JSON `504` (CORS headers
+  included), before Vercel's 20 s `maxDuration` would kill it with a bare
+  platform error that browsers report as a CORS failure.
 - `query.mjs` also validates that the request is a single `SELECT` / `WITH`
   statement before running it.
 - Type parsers keep the row shapes the app expects (dates as `YYYY-MM-DD`

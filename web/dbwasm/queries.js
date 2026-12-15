@@ -102,12 +102,18 @@ export function scmOffsetSql(courseCol = 'course', strokeCol = 'stroke', distanc
     ELSE 0 END`;
 }
 
-export async function queryCountryRef(dbStroke, dist) {
+// National percentile band (p10/p50/p90 of each swimmer's best per age bin).
+// `birthYearFilter` overrides the default FILTERS.birthYears clause (Uimari-fokus
+// narrows to the focused swimmer's cohort). percentile_cont … WITHIN GROUP is the
+// SQL-standard form both DuckDB and Postgres (Neon) accept.
+export async function queryCountryRef(dbStroke, dist, birthYearFilter = null) {
   const cf = courseFilter();
   const gf = genderFilter();
-  const birthYearFilter = FILTERS.birthYears.length > 0
-    ? `AND birth_year IN (${FILTERS.birthYears.join(',')})`
-    : '';
+  if (birthYearFilter === null) {
+    birthYearFilter = FILTERS.birthYears.length > 0
+      ? `AND birth_year IN (${FILTERS.birthYears.join(',')})`
+      : '';
+  }
   let sql;
   if (FILTERS.yAxis === 'time') {
     const off = scmToLcmOffset(dbStroke, dist);
@@ -128,7 +134,7 @@ export async function queryCountryRef(dbStroke, dist) {
           -percentile_cont(0.1) WITHIN GROUP (ORDER BY best_time) AS high
         FROM swimmer_best GROUP BY bin
       )
-      SELECT CAST(bin AS DOUBLE) + 0.5 AS age, low, median, high
+      SELECT bin + 0.5 AS age, low, median, high
       FROM binned WHERE bin BETWEEN 5 AND 30 AND cnt >= 5
       ORDER BY bin
     `;
@@ -153,7 +159,7 @@ export async function queryCountryRef(dbStroke, dist) {
           percentile_cont(0.9) WITHIN GROUP (ORDER BY best_pts) AS high
         FROM swimmer_best GROUP BY bin
       )
-      SELECT CAST(bin AS DOUBLE) + 0.5 AS age, low, median, high
+      SELECT bin + 0.5 AS age, low, median, high
       FROM binned WHERE bin BETWEEN 5 AND 30 AND cnt >= 5
       ORDER BY bin
     `;
@@ -325,8 +331,11 @@ export async function queryClubCompetitionResults(club, year) {
   const cf  = courseFilter();
   const gf  = genderFilter();
   const byf = FILTERS.birthYears.length > 0 ? `AND birth_year IN (${FILTERS.birthYears.join(',')})` : '';
-  const norm  = `time_seconds + ${scmOffsetSql()}`;
-  const normR = `r.time_seconds + ${scmOffsetSql('r.course', 'r.stroke', 'r.distance')}`;
+  // LCM-normalised time, computed ONCE in club_hist and carried through as
+  // norm_t (repeating the long SCM-offset CASE in every arg_min pushed the SQL
+  // past the API proxy's 20 kB limit).
+  const norm  = 'norm_t';
+  const normR = 'r.norm_t';
   const sibJoin = `
         ON sib.swimmer_id = a.swimmer_id AND sib.stroke = a.stroke AND sib.distance = a.distance
        AND sib.time_display = a.time_display AND sib.aqua_points IS NOT DISTINCT FROM a.aqua_points
@@ -336,29 +345,29 @@ export async function queryClubCompetitionResults(club, year) {
   // list for the branch (identical names across both UNION branches).
   const rnCol = `ROW_NUMBER() OVER (PARTITION BY a.id ORDER BY ABS(date_diff('day', sib.event_date, a.event_date))) AS _rn`;
   const resolvedCols = `swimmer_id, birth_year, swimmer_gender, club, stroke, distance,
-        time_seconds, time_display, course, id, resolved_competition_id,
+        time_seconds, norm_t, time_display, course, id, resolved_competition_id,
         resolved_competition_name, contest_key, resolved_event_date`;
-  const prevCte = (upperAnchor, lowerBound) => `
-      SELECT c.swimmer_id, c.contest_key, c.stroke, c.distance,
-        arg_min(r.time_seconds, ${normR}) AS prev_seconds,
-        arg_min(r.time_display, ${normR}) AS prev_display,
-        arg_min(r.course, ${normR})       AS prev_course,
-        arg_min(CAST(r.resolved_event_date AS VARCHAR), ${normR}) AS prev_date
-      FROM resolved r
-      INNER JOIN curr c ON r.swimmer_id = c.swimmer_id
-        AND r.stroke = c.stroke AND r.distance = c.distance
-      WHERE r.contest_key != c.contest_key
-        AND NOT (r.resolved_competition_name = c.competition_name
-                 AND ABS(date_diff('day', r.resolved_event_date, c.comp_date)) <= ${DUP_WINDOW_DAYS})
-        AND r.resolved_event_date < ${upperAnchor} ${lowerBound}
-      GROUP BY c.swimmer_id, c.contest_key, c.stroke, c.distance`;
+  // Previous best before each contest, all-time (prev*) and within the 2-year
+  // entry window (prev2*), from ONE grouped LEFT JOIN of curr onto resolved. (Two
+  // separate prev CTEs re-joined on 4 keys made Postgres nested-loop them, since
+  // it estimates curr at ~1 row: thousands × thousands → statement timeout.)
+  const lead = `INTERVAL '${KILPAILUT_ENTRY_LEAD_DAYS} days'`;
+  const in2y = `r.resolved_event_date < c.comp_date - ${lead}
+        AND r.resolved_event_date >= c.comp_date - ${lead} - INTERVAL '2 years'`;
+  const prevAgg = (pfx, filter) => {
+    const f = filter ? ` FILTER (WHERE ${filter})` : '';
+    return `arg_min(r.time_seconds, ${normR})${f} AS ${pfx}_seconds,
+      arg_min(r.time_display, ${normR})${f} AS ${pfx}_display,
+      arg_min(r.course, ${normR})${f}       AS ${pfx}_course,
+      arg_min(CAST(r.resolved_event_date AS VARCHAR), ${normR})${f} AS ${pfx}_date`;
+  };
   const rows = await query(`
     WITH club_swimmers AS (
       SELECT DISTINCT swimmer_id FROM 'results.parquet'
       WHERE club = '${clubEsc}' AND ${seasonExpr()} = ${year} AND time_seconds > 0 ${cf} ${gf} ${byf}
     ),
     club_hist AS (
-      SELECT * FROM 'results.parquet'
+      SELECT *, time_seconds + ${scmOffsetSql()} AS norm_t FROM 'results.parquet'
       WHERE swimmer_id IN (SELECT swimmer_id FROM club_swimmers) AND time_seconds > 0 ${cf} ${gf}
     ),
     with_id AS (SELECT * FROM club_hist WHERE competition_id IS NOT NULL),
@@ -366,7 +375,7 @@ export async function queryClubCompetitionResults(club, year) {
     resolved AS (
       SELECT ${resolvedCols} FROM (
         SELECT a.swimmer_id, a.birth_year, a.swimmer_gender, a.club, a.stroke, a.distance,
-          a.time_seconds, a.time_display, a.course, a.id,
+          a.time_seconds, a.norm_t, a.time_display, a.course, a.id,
           a.competition_id AS resolved_competition_id,
           a.competition_name AS resolved_competition_name,
           CAST(a.competition_id AS VARCHAR) AS contest_key,
@@ -380,7 +389,7 @@ export async function queryClubCompetitionResults(club, year) {
 
       SELECT ${resolvedCols} FROM (
         SELECT a.swimmer_id, a.birth_year, a.swimmer_gender, a.club, a.stroke, a.distance,
-          a.time_seconds, a.time_display, a.course, a.id,
+          a.time_seconds, a.norm_t, a.time_display, a.course, a.id,
           sib.competition_id AS resolved_competition_id,
           COALESCE(sib.competition_name, a.competition_name) AS resolved_competition_name,
           COALESCE(
@@ -410,11 +419,6 @@ export async function queryClubCompetitionResults(club, year) {
         AND ${seasonExpr('resolved_event_date')} = ${year} ${byf}
       GROUP BY swimmer_id, birth_year, swimmer_gender, contest_key, stroke, distance
     ),
-    prev_all AS (${prevCte('c.comp_date', '')}),
-    prev_2y  AS (${prevCte(
-      `c.comp_date - INTERVAL '${KILPAILUT_ENTRY_LEAD_DAYS} days'`,
-      `AND r.resolved_event_date >= c.comp_date - INTERVAL '${KILPAILUT_ENTRY_LEAD_DAYS} days' - INTERVAL '2 years'`,
-    )}),
     -- First season each swimmer ever competed in (across their full history), so
     -- a swimmer whose first season is the selected one is a first-time swimmer.
     swimmer_first AS (
@@ -424,12 +428,18 @@ export async function queryClubCompetitionResults(club, year) {
     SELECT c.swimmer_id, c.birth_year, c.swimmer_gender, c.contest_key, c.competition_id, c.competition_name,
       c.stroke, c.distance, c.curr_seconds, c.curr_display, c.curr_course, c.curr_date,
       (sf.first_season = ${year}) AS is_new_swimmer,
-      pa.prev_seconds AS preva_seconds, pa.prev_display AS preva_display, pa.prev_course AS preva_course, pa.prev_date AS preva_date,
-      p2.prev_seconds AS prev2_seconds, p2.prev_display AS prev2_display, p2.prev_course AS prev2_course, p2.prev_date AS prev2_date
+      ${prevAgg('preva', '')},
+      ${prevAgg('prev2', in2y)}
     FROM curr c
     LEFT JOIN swimmer_first sf ON c.swimmer_id = sf.swimmer_id
-    LEFT JOIN prev_all pa ON c.swimmer_id = pa.swimmer_id AND c.contest_key = pa.contest_key AND c.stroke = pa.stroke AND c.distance = pa.distance
-    LEFT JOIN prev_2y  p2 ON c.swimmer_id = p2.swimmer_id AND c.contest_key = p2.contest_key AND c.stroke = p2.stroke AND c.distance = p2.distance
+    LEFT JOIN resolved r ON r.swimmer_id = c.swimmer_id
+      AND r.stroke = c.stroke AND r.distance = c.distance
+      AND r.contest_key != c.contest_key
+      AND NOT (r.resolved_competition_name = c.competition_name
+               AND ABS(date_diff('day', r.resolved_event_date, c.comp_date)) <= ${DUP_WINDOW_DAYS})
+      AND r.resolved_event_date < c.comp_date
+    GROUP BY c.swimmer_id, c.birth_year, c.swimmer_gender, c.contest_key, c.competition_id, c.competition_name,
+      c.stroke, c.distance, c.curr_seconds, c.curr_display, c.curr_course, c.curr_date, c.comp_date, sf.first_season
     ORDER BY c.comp_date DESC, c.swimmer_id, c.distance, c.stroke
   `);
   return rows.map(r => ({
@@ -1182,11 +1192,20 @@ function devPairsCte(whereClause = '') {
 // swimmer's prior best at their old club must still count); clubClause selects
 // the club at the residual stage, attributing the gain to the club in the season
 // that produced the new best. Ages restricted to the curve domain (9–20).
-export function valueAddSql({ gender, ageGroupKeys = [], outSelect, outGroup, having, clubClause = '', yearClause = '' }) {
+//
+// `club` (optional) narrows yb to swimmers who EVER swam for that club. Exact,
+// not an approximation: every window/rank in devPairsCte partitions by
+// swimmer_id, so keeping whole swimmers leaves their pairs unchanged, and only
+// those swimmers can produce rows for clubClause. It turns a full-history scan
+// into an index lookup — the single-club decompositions went from ~10 s each on
+// Neon (three in parallel blew the proxy's function timeout) to well under 1 s.
+export function valueAddSql({ gender, ageGroupKeys = [], outSelect, outGroup, having, clubClause = '', yearClause = '', club = null }) {
   const gf = vaGenderClause(gender);
   const af = ageGroupFilter(seasonAgeYearExpr(), 'birth_year', ageGroupKeys);
+  const sf = club == null ? '' : `AND swimmer_id IN (
+        SELECT swimmer_id FROM 'results.parquet' WHERE club = '${String(club).replace(/'/g, "''")}')`;
   return `
-    ${devPairsCte(`AND club IS NOT NULL AND club != '' ${gf} ${af}`)}
+    ${devPairsCte(`AND club IS NOT NULL AND club != '' ${gf} ${af} ${sf}`)}
     , resid AS (
       SELECT d.club, d.yr, d.age, d.stroke, d.distance,
         ${curveResidualSql('d')} AS residual
@@ -1269,6 +1288,7 @@ export async function queryClubValueAddByAgeGroup(club, gender, year) {
     outSelect: `${ageCase} AS bucket,`, outGroup: ageCase, having: VA_MIN_CELL_N,
     clubClause: `AND d.club = '${clubEsc}'`,
     yearClause: year ? `AND d.yr = ${Number(year)}` : '',
+    club,
   }));
   const found = new Map(rows.filter(r => r.bucket != null).map(r => [String(r.bucket), { value: Number(r.value), n: Number(r.n) }]));
   return AGE_GROUPS.map(g => {
@@ -1284,6 +1304,7 @@ export async function queryClubValueAddByStroke(club, gender, year) {
     outSelect: 'stroke,', outGroup: 'stroke', having: VA_MIN_CELL_N,
     clubClause: `AND d.club = '${clubEsc}'`,
     yearClause: year ? `AND d.yr = ${Number(year)}` : '',
+    club,
   }));
   const found = new Map(rows.map(r => [String(r.stroke), { value: Number(r.value), n: Number(r.n) }]));
   return ['freestyle', 'backstroke', 'breaststroke', 'butterfly', 'medley'].map(s => {
@@ -1299,6 +1320,7 @@ export async function queryClubValueAddByDistance(club, gender, year) {
     outSelect: 'distance,', outGroup: 'distance', having: VA_MIN_CELL_N,
     clubClause: `AND d.club = '${clubEsc}'`,
     yearClause: year ? `AND d.yr = ${Number(year)}` : '',
+    club,
   }));
   const found = new Map(rows.map(r => [Number(r.distance), { value: Number(r.value), n: Number(r.n) }]));
   return [50, 100, 200, 400, 800, 1500].map(dist => {

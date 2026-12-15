@@ -4,7 +4,7 @@
 // renderSeuraVertailuCohortChart) and renderClubOnCountryChart from charts.js.
 // All Chart instances are constructed through the shared makeChart factory.
 
-import { makeChart, upsertChart, chartTokens, bandFill, PALETTE } from './theme.js';
+import { makeChart, upsertChart, chartTokens, bandFill, alpha, tealAreaFill, PALETTE, seriesDash } from './theme.js';
 import { seasonLabel, seasonLabelShort } from '../format.js';
 
 const _reg = new Map();
@@ -42,14 +42,25 @@ export async function renderSeuraLineChart(containerId, seriesArr, yLabel, fixed
   if (!series.some(s => s.points.length)) { release(containerId); el.innerHTML = ''; return; }
   const isPercent = yLabel === '%';
 
+  const T = chartTokens();
+  // A lone series gets the teal area fill; several series stay unfilled lines.
+  const single = series.filter(s => s.points.length).length === 1;
+  // Align every series to one shared year list (null where a club has no data).
+  // Hover mode 'index' pairs points by array position, so ragged series put a
+  // later-starting club's hover dot on a different season than the others.
+  const years = [...new Set(series.flatMap(s => s.points.map(p => p.yr)))].sort((a, b) => a - b);
   const datasets = series.map((s, i) => {
     const color = PALETTE[i % PALETTE.length];
+    const byYr = new Map(s.points.map(p => [p.yr, p.y]));
     return {
       label: s.club || '',
-      data: s.points.map(p => ({ x: p.yr, y: p.y })),
-      borderColor: color, backgroundColor: color, borderWidth: 2, tension: 0.3,
-      pointRadius: s.points.map(p => highlightYear != null && p.yr === highlightYear ? 5 : 3),
-      pointHoverRadius: 6, pointBackgroundColor: color, pointBorderColor: '#fff', pointBorderWidth: 1.5,
+      data: years.map(yr => ({ x: yr, y: byYr.has(yr) ? byYr.get(yr) : null })),
+      spanGaps: true,  // keep joining across a missing middle season
+      borderColor: color, backgroundColor: single ? tealAreaFill : color, borderWidth: 2.5,
+      borderDash: seriesDash(i), cubicInterpolationMode: 'monotone',
+      fill: single ? 'start' : false,
+      pointRadius: years.map(yr => highlightYear != null && yr === highlightYear ? 5 : 3),
+      pointHoverRadius: 6, pointBackgroundColor: color, pointBorderColor: T.surface, pointBorderWidth: 1.5,
     };
   });
 
@@ -67,7 +78,7 @@ export async function renderSeuraLineChart(containerId, seriesArr, yLabel, fixed
         },
       },
       plugins: {
-        tooltip: { callbacks: {
+        tooltip: { filter: item => item.parsed.y != null, callbacks: {
           title: items => items.length ? seasonLabel(Math.round(items[0].parsed.x)) : '',
           label: c => `${c.dataset.label ? c.dataset.label + ': ' : ''}${isPercent ? Math.round(c.parsed.y) + '%' : Math.round(c.parsed.y)}`,
         } },
@@ -85,12 +96,8 @@ export async function renderSeuraBarChart(containerId, points, yLabel, highlight
   if (!filtered.length) { release(containerId); el.innerHTML = ''; return; }
   const isPercent = yLabel === '%';
 
-  const barColor = p => p.y >= 0 ? T.accent : '#ef4444';
-  const opacityFor = p => highlightYear != null ? (p.yr === highlightYear ? 1 : 0.35) : 0.8;
-  const hexA = (hex, a) => {
-    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-    return m ? `rgba(${parseInt(m[1],16)},${parseInt(m[2],16)},${parseInt(m[3],16)},${a})` : hex;
-  };
+  const barColor = p => p.y >= 0 ? T.accent : T.warn;
+  const opacityFor = p => highlightYear != null ? (p.yr === highlightYear ? 1 : 0.35) : 0.85;
 
   await mountChart(el, containerId, {
     type: 'bar',
@@ -99,8 +106,8 @@ export async function renderSeuraBarChart(containerId, points, yLabel, highlight
       labels: filtered.map(p => seasonLabelShort(p.yr)),
       datasets: [{
         data: filtered.map(p => p.y),
-        backgroundColor: filtered.map(p => hexA(barColor(p), opacityFor(p))),
-        borderRadius: 2, borderSkipped: false,
+        backgroundColor: filtered.map(p => alpha(barColor(p), opacityFor(p))),
+        borderRadius: 3, borderSkipped: false,
       }],
     },
     options: {
@@ -127,11 +134,11 @@ export async function renderSeuraAgeBarChart(containerId, ageData, year) {
   const datasets = [];
   if (hasPrev) datasets.push({
     label: seasonLabel(year - 1), data: ages.map(a => prevMap.get(a) ?? 0),
-    backgroundColor: 'rgba(148,163,184,0.7)', borderRadius: 1, borderSkipped: false,
+    backgroundColor: alpha(T.muted, 0.3), borderRadius: 2, borderSkipped: false,
   });
   datasets.push({
     label: seasonLabel(year), data: ages.map(a => currMap.get(a) ?? 0),
-    backgroundColor: T.accent, borderRadius: 1, borderSkipped: false,
+    backgroundColor: T.accent, borderRadius: 2, borderSkipped: false,
   });
 
   await mountChart(el, containerId, {
@@ -139,7 +146,7 @@ export async function renderSeuraAgeBarChart(containerId, ageData, year) {
     ariaLabel: 'Age structure',
     data: { labels: ages, datasets },
     options: {
-      plugins: { legend: { display: hasPrev, position: 'top', labels: { boxWidth: 10, boxHeight: 10, font: { size: 10 } } } },
+      plugins: { legend: { display: hasPrev, position: 'top', labels: { boxWidth: 10, boxHeight: 10, useBorderRadius: true, borderRadius: 2, font: { size: 11 } } } },
       scales: {
         x: { type: 'category', grid: { display: false }, ticks: { callback: (v, i) => i % 2 === 0 ? ages[i] : '' } },
         y: { grid: { color: T.lineSoft }, ticks: { precision: 0 } },
@@ -166,8 +173,8 @@ export async function renderSeuraCohortChart(containerId, rows, selectedClubs, a
   const datasets = selectedClubs.map((club, ci) => ({
     label: club,
     data: ageGroups.map(g => pct(club, g.key)),
-    backgroundColor: PALETTE[ci % PALETTE.length] + '99',
-    borderRadius: 2, borderSkipped: false,
+    backgroundColor: alpha(PALETTE[ci % PALETTE.length], 0.8),
+    borderRadius: 3, borderSkipped: false,
   }));
 
   await mountChart(el, containerId, {
@@ -177,7 +184,7 @@ export async function renderSeuraCohortChart(containerId, rows, selectedClubs, a
     options: {
       scales: {
         x: { type: 'category', grid: { display: false } },
-        y: { grid: { color: T.line }, ticks: { callback: v => v + '%' } },
+        y: { grid: { color: T.lineSoft }, ticks: { callback: v => v + '%' } },
       },
     },
   });
@@ -201,9 +208,9 @@ export async function renderClubOnCountryChart(container, countryData, swimmerDo
 
   const datasets = [];
   if (countryData.length >= 2) {
-    datasets.push({ label: '__hi', data: countryData.map(d => ({ x: d.x, y: d.high })), borderWidth: 0, pointRadius: 0, fill: false, tension: 0.35, order: 9 });
-    datasets.push({ label: '__lo', data: countryData.map(d => ({ x: d.x, y: d.low })), borderWidth: 0, pointRadius: 0, fill: '-1', backgroundColor: bandFill(), tension: 0.35, order: 9 });
-    datasets.push({ label: '__median', data: countryData.map(d => ({ x: d.x, y: d.median })), borderColor: T.muted, borderWidth: 2, borderDash: [4, 3], pointRadius: 0, fill: false, tension: 0.35, order: 6 });
+    datasets.push({ label: '__hi', data: countryData.map(d => ({ x: d.x, y: d.high })), borderWidth: 0, pointRadius: 0, fill: false, cubicInterpolationMode: 'monotone', order: 9 });
+    datasets.push({ label: '__lo', data: countryData.map(d => ({ x: d.x, y: d.low })), borderWidth: 0, pointRadius: 0, fill: '-1', backgroundColor: bandFill(), cubicInterpolationMode: 'monotone', order: 9 });
+    datasets.push({ label: '__median', data: countryData.map(d => ({ x: d.x, y: d.median })), borderColor: T.muted, borderWidth: 2, borderDash: [4, 3], pointRadius: 0, fill: false, cubicInterpolationMode: 'monotone', order: 6 });
   }
 
   // Connector segments prev→curr (NaN-separated), coloured by improvement.
@@ -237,7 +244,7 @@ export async function renderClubOnCountryChart(container, countryData, swimmerDo
   if (currPts.length) datasets.push({
     label: '__curr', type: 'scatter', data: currPts, order: 1,
     pointRadius: 5, pointStyle: 'circle', showLine: false,
-    backgroundColor: T.accent, borderColor: '#fff', borderWidth: 2,
+    backgroundColor: T.accent, borderColor: T.surface, borderWidth: 2,
   });
 
   await mountChart(el, 'clubCountry', {
@@ -270,7 +277,7 @@ export async function renderDivergingBarChart(containerId, items, opts = {}) {
 
   const labels = rows.map(r => r.label);
   const data = rows.map(r => (r.noData || r.value == null) ? null : r.value);
-  const colors = rows.map(r => (r.value >= 0 ? T.accent : '#ef4444'));
+  const colors = rows.map(r => (r.value >= 0 ? T.accent : T.warn));
   const absMax = Math.max(1, ...data.filter(v => v != null).map(v => Math.abs(v)));
 
   // Inline plugin: draw the +/- value at each bar's outer end, or a muted
@@ -287,13 +294,13 @@ export async function renderDivergingBarChart(containerId, items, opts = {}) {
       meta.data.forEach((bar, i) => {
         const v = liveData[i];
         if (v == null) {
-          ctx.font = 'italic 9.5px Inter, system-ui, sans-serif';
+          ctx.font = 'italic 11px Inter, system-ui, sans-serif';
           ctx.fillStyle = T.muted;
           ctx.textAlign = 'left';
           ctx.fillText(noDataLabel, cx + 6, bar.y);
           return;
         }
-        ctx.font = '10px Inter, system-ui, sans-serif';
+        ctx.font = '600 11px Inter, system-ui, sans-serif';
         ctx.fillStyle = T.muted;
         const txt = (v >= 0 ? '+' : '') + v.toFixed(1);
         ctx.textAlign = v >= 0 ? 'left' : 'right';
@@ -306,7 +313,7 @@ export async function renderDivergingBarChart(containerId, items, opts = {}) {
   await mountChart(el, key, {
     type: 'bar',
     ariaLabel: 'Value-add by category',
-    data: { labels, datasets: [{ data, backgroundColor: colors, borderRadius: 2, borderSkipped: false, barPercentage: 0.7 }] },
+    data: { labels, datasets: [{ data, backgroundColor: colors, borderRadius: 3, borderSkipped: false, barPercentage: 0.7 }] },
     plugins: [valueLabels],
     options: {
       indexAxis: 'y',
@@ -314,7 +321,7 @@ export async function renderDivergingBarChart(containerId, items, opts = {}) {
       scales: {
         x: { min: -absMax * 1.15, max: absMax * 1.15, grid: { color: T.lineSoft }, border: { display: false },
              ticks: { callback: v => (v > 0 ? '+' : '') + Math.round(v) } },
-        y: { grid: { display: false }, border: { display: false }, ticks: { color: T.ink, autoSkip: false, font: { size: 11 } } },
+        y: { grid: { display: false }, border: { display: false }, ticks: { color: T.ink, autoSkip: false, font: { size: 12 } } },
       },
       plugins: { tooltip: { callbacks: { label: c => (c.parsed.x >= 0 ? '+' : '') + c.parsed.x.toFixed(1) } } },
     },

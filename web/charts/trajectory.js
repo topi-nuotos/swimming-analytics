@@ -4,7 +4,7 @@
 // markers (last bigger), SCM-square vs LCM-circle point styles, comparison
 // overlays in the shared palette, age vs calendar-year x-mode, points vs time y-mode.
 
-import { upsertChart, chartTokens, bandFill, PALETTE } from './theme.js';
+import { upsertChart, chartTokens, bandFill, tealAreaFill, PALETTE, seriesDash } from './theme.js';
 
 // Live Chart instances, keyed so upsertChart can update them in place. Updating
 // (rather than destroy + recreate) lets Chart.js animate added/removed series —
@@ -57,31 +57,34 @@ function buildDatasets(focusData, compareData, countryRef, filters, mini) {
   if (ref.length >= 2) {
     datasets.push({
       label: '__bandHigh', data: ref.map(d => ({ x: toX(d), y: d.high })),
-      borderWidth: 0, pointRadius: 0, fill: false, tension: 0.35, order: 9,
+      borderWidth: 0, pointRadius: 0, fill: false, cubicInterpolationMode: 'monotone', order: 9,
     });
     datasets.push({
       label: '__bandLow', data: ref.map(d => ({ x: toX(d), y: d.low })),
       borderWidth: 0, pointRadius: 0, fill: '-1', backgroundColor: bandFill(),
-      tension: 0.35, order: 9,
+      cubicInterpolationMode: 'monotone', order: 9,
     });
     datasets.push({
       label: '__median', data: ref.map(d => ({ x: toX(d), y: d.median })),
       borderColor: T.muted, borderWidth: 1.5, borderDash: [5, 4],
-      pointRadius: 0, fill: false, tension: 0.35, order: 6,
+      pointRadius: 0, fill: false, cubicInterpolationMode: 'monotone', order: 6,
     });
   }
 
   // Comparison swimmers — each in its own palette colour with per-swim dots.
   (compareData || []).forEach((c, i) => {
-    const color = PALETTE[i % PALETTE.length];
+    // Slot 0 is the focus swimmer's accent, so comparisons start at slot 1.
+    const slot = (i + 1) % PALETTE.length;
+    const color = PALETTE[slot];
     const cBy = c.birthYear || birthYear;
     const toXC = d => useYear ? (cBy + d.age) : d.age;
     const pts = (c.traj || []).map(d => ({ x: toXC(d), y: d.pts }));
     if (!pts.length) return;
     datasets.push({
       label: c.name, data: pts, borderColor: color, borderWidth: mini ? 1.5 : 2,
-      pointRadius: mini ? 2 : 3, pointBackgroundColor: color, pointBorderColor: '#fff',
-      pointBorderWidth: 1, fill: false, tension: 0.35, order: 3,
+      borderDash: seriesDash(slot),
+      pointRadius: mini ? 2 : 3, pointBackgroundColor: color, pointBorderColor: T.surface,
+      pointBorderWidth: 1, fill: false, cubicInterpolationMode: 'monotone', order: 3,
     });
   });
 
@@ -93,11 +96,15 @@ function buildDatasets(focusData, compareData, countryRef, filters, mini) {
     datasets.push({
       label: filters.focusName || 'Focus',
       data: focus.map(d => ({ x: toX(d), y: d.pts, _m: { date: d.date, comp: d.competition, pool: d.pool } })),
-      borderColor: T.pin, borderWidth: mini ? 2 : 2.5,
+      borderColor: T.accent, borderWidth: mini ? 2 : 2.5,
       pointRadius: focus.map((_, i) => i === last ? (mini ? 3.5 : 5) : (mini ? 2 : 4)),
       pointStyle: focus.map(d => d.course === 'SCM' ? 'rect' : 'circle'),
-      pointBackgroundColor: T.pin, pointBorderColor: '#fff', pointBorderWidth: mini ? 1 : 2,
-      fill: false, tension: 0.35, order: 1,
+      pointBackgroundColor: T.accent, pointBorderColor: T.surface, pointBorderWidth: mini ? 1 : 2,
+      // Lone primary series: teal gradient area beneath the line, but only when
+      // no national band is drawn; the band is the chart's one fill otherwise.
+      backgroundColor: tealAreaFill,
+      fill: (compareData || []).length === 0 && ref.length < 2 && !mini ? 'start' : false,
+      cubicInterpolationMode: 'monotone', order: 1,
     });
   }
 
@@ -175,6 +182,7 @@ export async function renderMiniChart(container, focusData, compareData, country
   await upsertChart(_reg, key, container, {
     type: 'line',
     ariaLabel: 'Breakdown trend',
+    enlarge: false, drawIn: false,
     data: { datasets },
     options: {
       layout: { padding: 2 },

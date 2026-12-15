@@ -5,7 +5,7 @@
 //   renderUimarimaara       — swimmer count by age, stacked (gender-split)
 // series item: { birthYear, color, kehitys[], jakauma{rows,totalSwimmers}, uimarit[] }
 
-import { makeChart, upsertChart, chartTokens } from './theme.js';
+import { makeChart, upsertChart, chartTokens, alpha, tint } from './theme.js';
 
 const _reg = new Map();
 // Update in place when the container persisted (Tab F age change → no flicker).
@@ -18,27 +18,10 @@ function clear(container, key, msg) {
   container.innerHTML = msg ? `<div class="rinnakkais-empty">${msg}</div>` : '';
 }
 
-// ── colour helpers ───────────────────────────────────────────────────────────
-function rgba(hex, a) {
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-  if (!m) return hex;
-  return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${a})`;
-}
-function lighten(hex, amt) {
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-  if (!m) return hex;
-  const mix = c => Math.round(parseInt(c, 16) + (255 - parseInt(c, 16)) * amt);
-  return `rgb(${mix(m[1])},${mix(m[2])},${mix(m[3])})`;
-}
-// Apply an alpha to a hex or rgb()/rgba() colour string (used to dim the
-// non-selected age columns so the chosen age's bars stand out).
-function withAlpha(color, a) {
-  let m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
-  if (m) return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${a})`;
-  m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(color);
-  if (m) return `rgba(${m[1]},${m[2]},${m[3]},${a})`;
-  return color;
-}
+// ── colour helpers (shared with every chart, in theme.js) ─────────────────────
+
+const withAlpha = alpha;
+const lighten = tint;
 function fmtTime(secs) {
   const s = Math.abs(secs);
   if (!isFinite(s) || s <= 0) return '';
@@ -99,9 +82,9 @@ export async function renderKehityskaarChart(container, series, yAxis, lang, dis
   active.forEach(s => {
     const pts = s.kehitys;
     // band: high line then low line filling up to it
-    datasets.push({ label: `__hi_${s.birthYear}`, data: pts.map(d => ({ x: d.age, y: d.p90 })), borderWidth: 0, pointRadius: 0, fill: false, tension: 0.35, order: 9 });
-    datasets.push({ label: `__lo_${s.birthYear}`, data: pts.map(d => ({ x: d.age, y: d.p10 })), borderWidth: 0, pointRadius: 0, fill: '-1', backgroundColor: rgba(s.color, 0.13), tension: 0.35, order: 9 });
-    datasets.push({ label: String(s.birthYear), data: pts.map(d => ({ x: d.age, y: d.median })), borderColor: s.color, backgroundColor: s.color, borderWidth: 2.5, pointRadius: 2.5, pointBackgroundColor: s.color, pointBorderColor: '#fff', pointBorderWidth: 1, fill: false, tension: 0.35, order: 1 });
+    datasets.push({ label: `__hi_${s.birthYear}`, data: pts.map(d => ({ x: d.age, y: d.p90 })), borderWidth: 0, pointRadius: 0, fill: false, cubicInterpolationMode: 'monotone', order: 9 });
+    datasets.push({ label: `__lo_${s.birthYear}`, data: pts.map(d => ({ x: d.age, y: d.p10 })), borderWidth: 0, pointRadius: 0, fill: '-1', backgroundColor: alpha(s.color, 0.13), cubicInterpolationMode: 'monotone', order: 9 });
+    datasets.push({ label: String(s.birthYear), data: pts.map(d => ({ x: d.age, y: d.median })), borderColor: s.color, backgroundColor: s.color, borderWidth: 2.5, pointRadius: 2.5, pointBackgroundColor: s.color, pointBorderColor: chartTokens().surface, pointBorderWidth: 1, fill: false, cubicInterpolationMode: 'monotone', order: 1 });
   });
 
   const ages = active.flatMap(s => s.kehitys.map(d => d.age));

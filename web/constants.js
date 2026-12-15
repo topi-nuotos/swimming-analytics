@@ -64,7 +64,7 @@ export const AGE_GROUPS = [
 
 // ── Ikäryhmävertailu (Tab F) ─────────────────────────────────────────────────
 // One distinct colour per selected birth-year cohort, cycled by sort order.
-export const AGE_PALETTE = ['#0097A7', '#e67e22', '#27ae60', '#8e44ad', '#c0392b', '#f39c12', '#2980b9', '#16a085'];
+export { AGE_PALETTE } from './charts/theme.js';
 
 // Fixed X-axis bucket step for the Jakauma distribution chart, per metric mode.
 export const JAKAUMA_STEP = {
