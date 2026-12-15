@@ -414,7 +414,7 @@ h1, h2, h3 { text-wrap: balance; }
 .filter-row {
   display: flex;
   align-items: center;
-  gap: 12px 20px;
+  gap: 10px 14px;
   padding: 10px 16px;
   flex-wrap: wrap;
 }
@@ -434,6 +434,14 @@ h1, h2, h3 { text-wrap: balance; }
   white-space: nowrap;
 }
 .filter-spacer { flex: 1; }
+.filter-bar .filter-select[disabled] { opacity: 0.45; cursor: not-allowed; }
+/* Size each dropdown to its selected value (Chrome/Edge; others fall back to widest option). */
+.filter-bar .filter-select { field-sizing: content; }
+/* Compact pills inside the one-row filter bar. */
+#filter-year-select.filter-select,
+.filter-bar .filter-select { padding: 0 24px 0 10px; background-position: right 9px center; }
+.filter-bar .filter-group { gap: 6px; }
+.filter-bar .filter-label { letter-spacing: 0.04em; }
 
 /* Chip (toggle chip) */
 .chip {
@@ -1206,6 +1214,7 @@ h1, h2, h3 { text-wrap: balance; }
 
 /* ── Pill selects (Kausi, Laji, Joukkueita): one shared control ── */
 #filter-year-select,
+.filter-bar .filter-select,
 #seura-year-select,
 .viesti-controls .year-select {
   width: auto;
@@ -1223,6 +1232,7 @@ h1, h2, h3 { text-wrap: balance; }
   transition: border-color var(--dur-fast) var(--ease-out);
 }
 #filter-year-select:hover,
+.filter-bar .filter-select:hover,
 #seura-year-select:hover,
 .viesti-controls .year-select:hover { border-color: var(--accent); }
 

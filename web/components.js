@@ -210,63 +210,52 @@ export function renderFilterBar() {
   // hasAdvanced: non-default state in the collapsible row (Y-axis now in row 1, not counted here)
   const hasAdvanced = FILTERS.gender !== 'all' || FILTERS.birthYears.length > 0 || FILTERS.xAxis !== 'age' || FILTERS.course !== 'all';
 
+  // Compact dropdown: one <select> per filter so the whole bar fits on one row.
+  // Changes are handled by the 'change' listener in app.js via data-filter-select.
+  const sel = (name, labelText, opts, current, { disabled = false } = {}) => {
+    const lid = `filter-${name}-label`;
+    return `
+        <div class="filter-group">
+          <span class="filter-label" id="${lid}">${labelText}</span>
+          <select class="filter-select" data-filter-select="${name}" aria-labelledby="${lid}"${disabled ? ' disabled' : ''}>
+            ${opts.map(o => `<option value="${o.value}"${String(current) === String(o.value) ? ' selected' : ''}${o.disabled ? ' disabled' : ''}>${o.label}</option>`).join('')}
+          </select>
+        </div>`;
+  };
+
+  const yAxisOpts = [
+    { value: 'time',    label: t('timeAxis') },
+    { value: 'points',  label: t('points') },
+    { value: 'suil',    label: t('ySuil') },
+    { value: 'rudolph', label: t('yRudolph') },
+    ...(isKausiView ? [{ value: 'kehitysindeksi', label: t('yDevIndex') }] : []),
+  ];
+  const validDists = validDistancesFor(FILTERS.stroke);
+  const has50 = validCoursesFor(FILTERS.stroke, FILTERS.distance).includes('50m');
+
+  const showAdvanced = !isTabB && (FILTERS.showAdvancedFilters || alwaysAdvanced);
+
   return `
     <div class="filter-bar">
-
-      <!-- Row 1: Year · [Stroke · Distance · Y-axis · Lisää] (hidden on Tab B; Year hidden on Tab C) -->
       <div class="filter-row">
-        ${FILTERS.activeTab !== 'C' ? `
-        <div class="filter-group">
-          <span class="filter-label">${t('filterYear')}</span>
-          <select id="filter-year-select" class="year-select">
-            ${years.map(y => `<option value="${y}"${FILTERS.year === y ? ' selected' : ''}>${seasonLabel(y)}</option>`).join('')}
-          </select>
-        </div>
-        ` : ''}
+        ${FILTERS.activeTab !== 'C' ? sel('year-season', t('filterYear'),
+            years.map(y => ({ value: y, label: seasonLabel(y) })), FILTERS.year).replace('class="filter-select"', 'id="filter-year-select" class="filter-select year-select"') : ''}
         ${!isTabB ? `
         ${isKilpailutView ? renderKilpailutContestFilter() : `
-        <div class="filter-group">
-          <span class="filter-label">${t('filterStroke')}</span>
-          ${strokes.map(s => `
-            <button class="chip ${FILTERS.stroke === s.key ? 'active' : ''}" data-stroke="${s.key}"${isKausiView ? ' disabled aria-disabled="true"' : ''}>${s.label}</button>
-          `).join('')}
-        </div>
-        <div class="filter-group">
-          <span class="filter-label">${t('filterDistance')}</span>
-          ${distances.map(d => {
-            const dis = isKausiView || !validDistancesFor(FILTERS.stroke).includes(d);
-            return `<button class="chip ${FILTERS.distance === d ? 'active' : ''}" data-distance="${d}"${dis ? ' disabled aria-disabled="true"' : ''}>${d}m</button>`;
-          }).join('')}
-        </div>
-        <div class="filter-group">
-          <span class="filter-label" id="yaxis-label">${t('filterYAxis')}</span>
-          <div class="seg" role="group" aria-labelledby="yaxis-label">
-            <button class="${FILTERS.yAxis === 'time'    ? 'active' : ''}" data-yaxis="time">${t('timeAxis')}</button>
-            <button class="${FILTERS.yAxis === 'points'  ? 'active' : ''}" data-yaxis="points">${t('points')}</button>
-            <button class="${FILTERS.yAxis === 'suil'    ? 'active' : ''}" data-yaxis="suil">${t('ySuil')}</button>
-            <button class="${FILTERS.yAxis === 'rudolph' ? 'active' : ''}" data-yaxis="rudolph">${t('yRudolph')}</button>
-            ${isKausiView ? `<button class="${FILTERS.yAxis === 'kehitysindeksi' ? 'active' : ''}" data-yaxis="kehitysindeksi">${t('yDevIndex')}</button>` : ''}
-          </div>
-        </div>
+        ${isKausiView ? '' : `
+        ${sel('stroke', t('filterStroke'), strokes.map(s => ({ value: s.key, label: s.label })), FILTERS.stroke)}
+        ${sel('distance', t('filterDistance'), distances.map(d => ({ value: d, label: `${d}m`, disabled: !validDists.includes(d) })), FILTERS.distance)}
         `}
-        <div class="filter-spacer"></div>
-        ${alwaysAdvanced ? '' : (() => {
-          const label = FILTERS.showAdvancedFilters
-            ? (FILTERS.lang === 'fi' ? 'Vähemmän ▴' : 'Fewer ▴')
-            : (FILTERS.lang === 'fi' ? 'Lisää suodattimia ▾' : 'More filters ▾');
-          return `<button class="chip chip-sm chip-advanced-toggle${hasAdvanced ? ' active' : ''}" data-toggle-advanced-filters aria-expanded="${FILTERS.showAdvancedFilters}" aria-label="${FILTERS.lang === 'fi' ? 'Näytä lisäsuodattimet' : 'Show advanced filters'}">${label}</button>`;
-        })()}
+        ${sel('yaxis', t('filterYAxis'), yAxisOpts, FILTERS.yAxis)}
+        `}
         ` : ''}
-      </div>
 
-      ${!isTabB && (FILTERS.showAdvancedFilters || alwaysAdvanced) ? `
-      <!-- Row 2: Birth year · Gender · Allas · X-axis (X-axis hidden on Tab E) -->
-      <div class="filter-row">
+        ${showAdvanced ? `
         ${DATA.birthYears.length > 0 ? `
         <div class="filter-group">
           <span class="filter-label">${t('filterBirthYear')}</span>
           <span style="position:relative;display:inline-flex">
-          <button class="club-select-btn${FILTERS.birthYears.length > 0 ? ' active' : ''}" id="by-picker-btn" aria-expanded="${UI_STATE.birthYearDropdownOpen}" aria-haspopup="listbox" style="min-width:200px">${byLabel}<svg class="picker-chev" aria-hidden="true" width="10" height="6" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+          <button class="club-select-btn${FILTERS.birthYears.length > 0 ? ' active' : ''}" id="by-picker-btn" aria-expanded="${UI_STATE.birthYearDropdownOpen}" aria-haspopup="listbox" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${byLabel}<svg class="picker-chev" aria-hidden="true" width="10" height="6" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
           <div id="by-dropdown" role="listbox" aria-label="${t('filterBirthYear')}" aria-multiselectable="true" style="display:${UI_STATE.birthYearDropdownOpen ? 'block' : 'none'};min-width:160px;max-height:280px" class="dropdown-panel">
             ${FILTERS.birthYears.length > 0 ? `<button class="compare-option" data-by-clear="1" style="display:block;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--line-soft);color:var(--muted);font-size:11px;padding:5px 10px;cursor:pointer">${FILTERS.lang === 'fi' ? 'Tyhjennä valinta' : 'Clear selection'}</button>` : ''}
             ${DATA.birthYears.map(y => {
@@ -278,36 +267,27 @@ export function renderFilterBar() {
           </span>
         </div>
         ` : ''}
-        ${FILTERS.activeTab !== 'C' ? `
-        <div class="filter-group">
-          <span class="filter-label" id="gender-label">${t('filterGender')}</span>
-          <div class="seg" role="group" aria-labelledby="gender-label">
-            <button class="${FILTERS.gender === 'all' ? 'active' : ''}" data-gender="all">${t('all')}</button>
-            <button class="${FILTERS.gender === 'f'   ? 'active' : ''}" data-gender="f">${t('f')}</button>
-            <button class="${FILTERS.gender === 'm'   ? 'active' : ''}" data-gender="m">${t('m')}</button>
-          </div>
-        </div>
+        ${FILTERS.activeTab !== 'C' ? sel('gender', t('filterGender'), [
+            { value: 'all', label: t('all') }, { value: 'f', label: t('f') }, { value: 'm', label: t('m') },
+          ], FILTERS.gender) : ''}
+        ${sel('course', t('filterCourse'), [
+            { value: 'all', label: t('all') }, { value: '25m', label: '25m' }, { value: '50m', label: '50m', disabled: !has50 },
+          ], FILTERS.course)}
+        ${!isTabE ? sel('xaxis', t('filterAxis'), [
+            { value: 'age', label: t('age') }, { value: 'year', label: t('year') },
+          ], FILTERS.xAxis) : ''}
         ` : ''}
-        <div class="filter-group">
-          <span class="filter-label">${t('filterCourse')}</span>
-          <div class="seg">
-            <button class="${FILTERS.course === 'all' ? 'active' : ''}" data-course="all">${t('all')}</button>
-            <button class="${FILTERS.course === '25m' ? 'active' : ''}" data-course="25m">25m</button>
-            <button class="${FILTERS.course === '50m' ? 'active' : ''}" data-course="50m"${!validCoursesFor(FILTERS.stroke, FILTERS.distance).includes('50m') ? ' disabled aria-disabled="true"' : ''}>50m</button>
-          </div>
-        </div>
-        ${!isTabE ? `
-        <div class="filter-group">
-          <span class="filter-label" id="xaxis-label">${t('filterAxis')}</span>
-          <div class="seg" role="group" aria-labelledby="xaxis-label">
-            <button class="${FILTERS.xAxis === 'age'  ? 'active' : ''}" data-xaxis="age">${t('age')}</button>
-            <button class="${FILTERS.xAxis === 'year' ? 'active' : ''}" data-xaxis="year">${t('year')}</button>
-          </div>
-        </div>
+
+        ${!isTabB && !alwaysAdvanced ? `
+        <div class="filter-spacer"></div>
+        ${(() => {
+          const label = FILTERS.showAdvancedFilters
+            ? (FILTERS.lang === 'fi' ? 'Vähemmän ▴' : 'Fewer ▴')
+            : (FILTERS.lang === 'fi' ? 'Lisää suodattimia ▾' : 'More filters ▾');
+          return `<button class="chip chip-sm chip-advanced-toggle${hasAdvanced ? ' active' : ''}" data-toggle-advanced-filters aria-expanded="${FILTERS.showAdvancedFilters}" aria-label="${FILTERS.lang === 'fi' ? 'Näytä lisäsuodattimet' : 'Show advanced filters'}">${label}</button>`;
+        })()}
         ` : ''}
       </div>
-      ` : ''}
-
     </div>
   `;
 }

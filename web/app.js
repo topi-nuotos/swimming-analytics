@@ -2901,6 +2901,26 @@ function attachEvents() {
     if (id === 'seura-advanced')         { SEURA_STATE.showAdvanced = e.target.checked; saveSeuraPrefs(); renderMain(); }
     else if (id === 'filter-year-select') { FILTERS.year = Number(e.target.value); if (RUNTIME.dbReady && isBE()) loadRinnakkaisData(); }
     else if (id === 'age-dist-age-select') { AGE_VIEW.distAge = Number(e.target.value); loadIkaryhmaData(); }
+    else if (e.target.dataset && e.target.dataset.filterSelect) {
+      // Filter-bar dropdowns (stroke, distance, Y-axis, gender, course, X-axis).
+      const v = e.target.value;
+      switch (e.target.dataset.filterSelect) {
+        case 'stroke':
+          FILTERS.stroke = v; FILTERS.distance = snapDistance(FILTERS.stroke, FILTERS.distance);
+          if (FILTERS.course === '50m' && !validCoursesFor(FILTERS.stroke, FILTERS.distance).includes('50m')) FILTERS.course = 'all';
+          break;
+        case 'distance':
+          FILTERS.distance = Number(v);
+          if (FILTERS.course === '50m' && !validCoursesFor(FILTERS.stroke, FILTERS.distance).includes('50m')) FILTERS.course = 'all';
+          break;
+        case 'gender': FILTERS.gender = v; break;
+        case 'course': FILTERS.course = v; break;
+        case 'yaxis':  FILTERS.yAxis = v; break;
+        case 'xaxis':  FILTERS.xAxis = v; renderMain(); return;
+        default: return;
+      }
+      isBE() ? renderMain() : loadAllData();
+    }
   });
 }
 
