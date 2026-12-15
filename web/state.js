@@ -53,7 +53,7 @@ export const VIESTI_STATE = {
   teamCount: 2,                // 1..10
   roster:    null,             // Set<id> of participants, null = all
   rosterSearch: '',
-  activeOnly: false,           // filter roster to swimmers who raced this season
+  activeOnly: true,            // only active swimmers (Tempus Open status; fallback: raced this season)
   showAge:   false,            // show each team's combined age (sum of leg ages)
   expanded:  new Set(),        // age-group keys expanded on Osallistujat (empty = all collapsed)
   teams:     [],               // [{ maxAge, sel, ovr:{legIdx→id}, ban:Set<id> }]

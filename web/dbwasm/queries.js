@@ -1450,20 +1450,31 @@ export async function queryUimarimaara(birthYear) {
 // source the club picker uses) is `club`, and their times come from their
 // ENTIRE result history regardless of which club each swim was recorded under.
 // So a swimmer who transferred in brings their former-club times with them.
+// Each row also carries the swimmer's Tempus Open status (`is_active`, null =
+// never synced) and when it was synced (`status_synced_at`), written by the
+// backend's active-swimmer sync. Data exported before that sync existed has no
+// such columns, so the first failure switches to a query without them.
+let _relayStatusCols = true;
+
 export async function queryRelayCandidates(club) {
   if (!club || club === 'all') return [];
   const clubEsc = club.replace(/'/g, "''");
   const now = new Date();
   const curSeason = now.getMonth() + 1 >= 8 ? now.getFullYear() : now.getFullYear() - 1;
   const inSeason = `${seasonExpr('a.event_date')} = ${curSeason}`;
-  const sql = `
+  const build = withStatus => `
     WITH roster AS (
-      SELECT tempusopen_id AS sid FROM 'swimmers.parquet' WHERE club = '${clubEsc}'
+      SELECT tempusopen_id AS sid${withStatus ? ', is_active, status_synced_at' : ''}
+      FROM 'swimmers.parquet' WHERE club = '${clubEsc}'
     )
     SELECT a.swimmer_id                                      AS id,
       any_value(a.first_name || ' ' || a.last_name)          AS name,
       any_value(a.birth_year)                                AS birth_year,
       any_value(a.swimmer_gender)                            AS gender,
+      ${withStatus
+        ? `any_value(r.is_active)                                  AS is_active,
+      any_value(CAST(r.status_synced_at AS VARCHAR))         AS status_synced_at,`
+        : `NULL AS is_active, NULL AS status_synced_at,`}
       a.stroke, a.distance, a.course,
       min(a.time_seconds)          FILTER (WHERE ${inSeason}) AS season_seconds,
       arg_min(CAST(a.event_date AS VARCHAR), a.time_seconds)
@@ -1477,12 +1488,19 @@ export async function queryRelayCandidates(club) {
       AND a.time_seconds > 0
       ${dupSiblingFilter('a')}
     GROUP BY a.swimmer_id, a.stroke, a.distance, a.course`;
-  const rows = await query(sql);
+  let rows;
+  if (_relayStatusCols) {
+    try { rows = await query(build(true)); }
+    catch (e) { _relayStatusCols = false; }
+  }
+  if (!rows) rows = await query(build(false));
   return rows.map(r => ({
     id: Number(r.id),
     name: String(r.name || ''),
     birth_year: Number(r.birth_year),
     gender: String(r.gender || ''),
+    is_active: r.is_active == null ? null : (r.is_active === true || r.is_active === 1 || r.is_active === 't' || r.is_active === 'true'),
+    status_synced_at: r.status_synced_at == null ? null : String(r.status_synced_at).slice(0, 10),
     stroke: String(r.stroke),
     distance: Number(r.distance),
     course: String(r.course || ''),
