@@ -645,8 +645,8 @@ function renderKilpailutList(rows) {
           <thead><tr>
             <th>${t('kilpailutColSwimmer')}</th>
             <th>${t('kilpailutColEvent')}</th>
-            <th>${t('kilpailutColPrev')}</th>
             <th>${t('kilpailutColTime')}</th>
+            <th>${t('kilpailutColPrev')}</th>
             <th>${t('kilpailutColDelta')}</th>
           </tr></thead>
           <tbody>${sorted.map(r => {
@@ -657,8 +657,8 @@ function renderKilpailutList(rows) {
             return `<tr>
               <td class="sw-cell">${name} <span class="sw-born">${r.birth_year}</span></td>
               <td>${r.distance}m ${strokeLabel(r.stroke)}</td>
-              <td>${prevCell(prev)}</td>
               <td>${timeCell(r.curr_display, r.curr_seconds, r.curr_course)}</td>
+              <td>${prevCell(prev)}</td>
               <td class="kausi-delta">${deltaCell(cmp)}</td>
             </tr>`;
           }).join('')}</tbody>
