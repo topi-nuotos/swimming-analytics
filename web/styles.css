@@ -1197,6 +1197,9 @@ h1, h2, h3 { text-wrap: balance; }
 .seura-legend { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .seura-legend-item { display: inline-flex; align-items: center; gap: 7px; height: 28px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); background: var(--surface-sunken); border-radius: 999px; padding: 0 6px 0 10px; }
 .seura-legend-dot { width: 24px; height: 0; border-top: 3px solid; flex-shrink: 0; }
+.chart-ref-legend { margin: -4px 0 6px; }
+.chart-ref-legend .seura-legend-item { height: 24px; padding-right: 10px; }
+.seura-legend-dot:not([style]) { color: var(--muted); border-top-style: dashed; }
 .dlg-legend .seura-legend-item { height: 32px; font-size: var(--fs-md); gap: 9px; }
 .dlg-legend .seura-legend-dot { width: 32px; border-top-width: 3.5px; }
 .seura-legend-remove { width: 20px; height: 20px; background: none; border: none; cursor: pointer; font-size: var(--fs-md); line-height: 1; color: var(--muted); padding: 0; border-radius: 50%; display: grid; place-items: center; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
