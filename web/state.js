@@ -138,6 +138,7 @@ export const DATA = {
   clubGender:      [],   // [{club, yr, women_pct}]
   clubCohort:      {},   // cache: key → [{club, age_group, cnt}]
   clubDevIndex:    {},   // Kehitysindeksi: club → {yr → {index, n}}
+  nationalDevIndex: {},  // Kehitysindeksi, mean of all clubs: yr → index
   analyysiVaAge:      [],  // [{key, label, value, n, noData}] value-add by age group
   analyysiVaStroke:   [],  // [{key, label, value, n, noData}] value-add by stroke
   analyysiVaDistance: [],  // [{key, label, value, n, noData}] value-add by distance

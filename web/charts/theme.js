@@ -56,7 +56,7 @@ let _tokens = null;
 
 // CHART_TOKENS — resolved colours pulled from styles.css custom properties.
 export function chartTokens() {
-  if (!_tokens) {
+  if (!_tokens?.accent) {  // never keep values read before the stylesheet applied
     _tokens = {
       accent:     cssVar('--accent'),
       accentInk:  cssVar('--accent-ink'),
@@ -116,7 +116,8 @@ export function tealAreaFill(ctx) {
 // so it is resolved after the stylesheet applies. Behaves like a plain array.
 function tokenPalette(prefix, n) {
   const arr = [];
-  const fill = () => { if (!arr.length) for (let i = 1; i <= n; i++) arr.push(cssVar(`${prefix}${i}`)); };
+  // Re-read while empty: a read before the stylesheet applied must not stick.
+  const fill = () => { if (!arr[0]) for (let i = 1; i <= n; i++) arr[i - 1] = cssVar(`${prefix}${i}`); };
   return new Proxy(arr, { get(t, k) { fill(); return Reflect.get(t, k); } });
 }
 

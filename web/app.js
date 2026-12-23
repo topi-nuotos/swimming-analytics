@@ -894,14 +894,15 @@ async function loadSeuravertailuData() {
       queryClubYearlyRetention(SEURA_STATE.gender, SEURA_STATE.ageGroups),
       queryClubYearlyGenderSplit(SEURA_STATE.ageGroups),
       queryClubDevelopmentIndex(SEURA_STATE.gender, SEURA_STATE.ageGroups)
-        .catch(err => { console.error('[loadSeuravertailuData] devIndex failed:', err); return {}; }),
+        .catch(err => { console.error('[loadSeuravertailuData] devIndex failed:', err); return { clubs: {}, national: {} }; }),
     ]);
     DATA.clubYearly    = yearly;
     DATA.clubImprovers = improvers;
     DATA.clubPoints    = points;
     DATA.clubRetention = retention;
     DATA.clubGender    = gender;
-    DATA.clubDevIndex  = devIndex;
+    DATA.clubDevIndex  = devIndex.clubs;
+    DATA.nationalDevIndex = devIndex.national;
     DATA.clubCohort    = {};
     SEURA_STATE.availableYears = [...new Set(yearly.map(r => r.yr))].filter(y => y >= 2010).sort((a, b) => b - a);
     // Default to the last COMPLETED season: the one in progress has partial
@@ -1745,6 +1746,12 @@ function renderSeuraCharts() {
         .filter(p => p.yr >= 2010)
         .sort((a, b) => a.yr - b.yr),
     }));
+    // National mean, only for the seasons the selected clubs have an index in.
+    const devYears = [...new Set(devSeries.flatMap(s => s.points.map(p => p.yr)))].sort((a, b) => a - b);
+    devSeries.push({
+      club: t('vaNationalAvg'), reference: true,
+      points: devYears.map(yr => ({ yr, y: DATA.nationalDevIndex[yr] })),
+    });
     renderSeuraLineChart('seura-devindex-chart', devSeries, '', null, SEURA_STATE.year);
 
     const impSeries = selected.map(club => ({
@@ -1895,6 +1902,7 @@ function renderSeuravertailu() {
         <div class="seura-charts-grid" id="seura-view-performance" style="display:${sel.length >= 1 && SEURA_STATE.chartView === 'performance' ? 'grid' : 'none'}">
           <div class="seura-chart-block">
             <div class="seura-chart-title">${t('vaIndexTitle')}${helpMark('helpDevIndex')}</div>
+            <div class="chart-ref-legend"><span class="seura-legend-item"><span class="seura-legend-dot" aria-hidden="true"></span>${t('vaNationalAvg')}</span></div>
             <div id="seura-devindex-chart" class="seura-chart-canvas" data-chart-height="200"></div>
           </div>
           <div class="seura-chart-block">

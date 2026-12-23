@@ -35,6 +35,8 @@ function fmtTimeAxis(negSecs) {
 }
 
 // ── Multi-series year line chart (was renderSeuraLineChart) ──────────────────
+// A series with `reference: true` is a comparison level, not a club: drawn as a
+// muted dashed line without points. Put it last so club colours keep their slots.
 export async function renderSeuraLineChart(containerId, seriesArr, yLabel, fixedMax, highlightYear = null) {
   const el = sizedContainer(containerId, 200);
   if (!el) return;
@@ -44,7 +46,7 @@ export async function renderSeuraLineChart(containerId, seriesArr, yLabel, fixed
 
   const T = chartTokens();
   // A lone series gets the teal area fill; several series stay unfilled lines.
-  const single = series.filter(s => s.points.length).length === 1;
+  const single = series.filter(s => s.points.length && !s.reference).length === 1;
   // Align every series to one shared year list (null where a club has no data).
   // Hover mode 'index' pairs points by array position, so ragged series put a
   // later-starting club's hover dot on a different season than the others.
@@ -52,9 +54,15 @@ export async function renderSeuraLineChart(containerId, seriesArr, yLabel, fixed
   const datasets = series.map((s, i) => {
     const color = PALETTE[i % PALETTE.length];
     const byYr = new Map(s.points.map(p => [p.yr, p.y]));
+    const data = years.map(yr => ({ x: yr, y: byYr.has(yr) ? byYr.get(yr) : null }));
+    if (s.reference) return {
+      label: s.club, data, spanGaps: true,
+      borderColor: T.muted, backgroundColor: T.muted, borderWidth: 2, borderDash: [5, 4],
+      cubicInterpolationMode: 'monotone', fill: false, pointRadius: 0, pointHoverRadius: 4,
+    };
     return {
       label: s.club || '',
-      data: years.map(yr => ({ x: yr, y: byYr.has(yr) ? byYr.get(yr) : null })),
+      data,
       spanGaps: true,  // keep joining across a missing middle season
       borderColor: color, backgroundColor: single ? tealAreaFill : color, borderWidth: 2.5,
       borderDash: seriesDash(i), cubicInterpolationMode: 'monotone',

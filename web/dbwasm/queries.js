@@ -1222,23 +1222,29 @@ export function valueAddSql({ gender, ageGroupKeys = [], outSelect, outGroup, ha
   `;
 }
 
+// Returns { clubs: club → {yr → {index, n}}, national: yr → index }. The national
+// mean covers every club, including those too small to get an index of their own.
 export async function queryClubDevelopmentIndex(gender, ageGroupKeys) {
   const rows = isNeon()
     ? await query(`
         SELECT club, yr, SUM(di_sum_residual) / NULLIF(SUM(di_cnt), 0) AS value, SUM(di_cnt) AS n
         FROM sv_club_year_metrics
         WHERE TRUE ${svGenderClause(gender)} ${svAgeClause(ageGroupKeys)}
-        GROUP BY club, yr HAVING SUM(di_cnt) >= ${VA_MIN_CLUB_N}`)
+        GROUP BY club, yr HAVING SUM(di_cnt) > 0`)
     : await query(valueAddSql({
         gender, ageGroupKeys,
-        outSelect: 'club, yr,', outGroup: 'club, yr', having: VA_MIN_CLUB_N,
+        outSelect: 'club, yr,', outGroup: 'club, yr', having: 1,
       }));
-  const map = {};
+  const clubs = {}, totals = {};
   rows.forEach(r => {
-    const club = String(r.club);
-    (map[club] ||= {})[Number(r.yr)] = { index: Number(r.value), n: Number(r.n) };
+    const club = String(r.club), yr = Number(r.yr), index = Number(r.value), n = Number(r.n);
+    const tot = (totals[yr] ||= { sum: 0, n: 0 });
+    tot.sum += index * n;
+    tot.n += n;
+    if (n >= VA_MIN_CLUB_N) (clubs[club] ||= {})[yr] = { index, n };
   });
-  return map;
+  const national = Object.fromEntries(Object.entries(totals).map(([yr, x]) => [yr, x.sum / x.n]));
+  return { clubs, national };
 }
 
 // Latest-season model residual for one swimmer + event (the per-event

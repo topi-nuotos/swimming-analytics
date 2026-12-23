@@ -79,11 +79,15 @@ function snapshot(btn) {
   const a = src.$aqua;
   const legend = card.querySelector(LEGEND_SEL)
     || card.closest('.seura-fit, .analyysi-fit, .kausi-fit, .uimari-fit, .page-wrap')?.querySelector(LEGEND_SEL);
+  const legendCopy = legend ? legend.cloneNode(true) : null;
+  // A reference line's own key (e.g. the national average) joins the club legend.
+  const ref = card.querySelector('.chart-ref-legend');
+  if (legendCopy && ref) legendCopy.append(...ref.cloneNode(true).children);
   return {
     index: [...document.querySelectorAll('#app .chart-enlarge')].indexOf(btn),
     title: card.querySelector(TITLE_SEL)?.textContent.trim() || a.ariaLabel || '',
     meta: card.querySelector(META_SEL)?.textContent.trim() || '',
-    legend: legend ? legend.cloneNode(true) : null,
+    legend: legendCopy,
     aqua: {
       type: a.type, ariaLabel: a.ariaLabel, plugins: a.plugins, options: a.options,
       data: { labels: a.data.labels ? [...a.data.labels] : undefined, datasets: (a.data.datasets || []).map(cloneDataset) },
